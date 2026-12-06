@@ -46,6 +46,7 @@ export function SocialSetup() {
   const [handle, setHandle] = useState("");
   const [handleTouched, setHandleTouched] = useState(false);
   const [shareHistory, setShareHistory] = useState(false);
+  const [segmentsPublic, setSegmentsPublic] = useState(false);
   const [visibility, setVisibility] = useState<"private" | "public">("private");
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -65,6 +66,7 @@ export function SocialSetup() {
         display_name: name.trim(),
         handle: effectiveHandle,
         visibility,
+        segments_public: segmentsPublic,
         share_history: shareHistory,
       },
       {
@@ -221,6 +223,29 @@ export function SocialSetup() {
               onChange={setShareHistory}
               labelledBy="share-history-label"
               describedBy="share-history-help"
+            />
+          </div>
+
+          <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+            <div>
+              <p id="segments-public-label" className="text-sm font-medium">
+                Aparecer en clasificaciones de tramos
+              </p>
+              <p
+                id="segments-public-help"
+                className="text-xs text-muted-foreground"
+              >
+                Tu mejor tiempo en cada tramo cuenta en la clasificación de todo
+                KTrain. Quien no te sigue solo ve un alias, el tiempo y el mes;
+                nunca tu nombre, tu FC ni tu recorrido.
+              </p>
+            </div>
+            <Switch
+              id="segments-public"
+              checked={segmentsPublic}
+              onChange={setSegmentsPublic}
+              labelledBy="segments-public-label"
+              describedBy="segments-public-help"
             />
           </div>
 

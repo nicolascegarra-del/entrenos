@@ -345,7 +345,9 @@ export function FeedCard({ item }: { item: FeedItem }) {
                 title
               )}
             </h3>
-            {(item.is_race || item.achievements.length > 0) && (
+            {(item.is_race ||
+              item.achievements.length > 0 ||
+              !!item.segment_prs) && (
               <div className="flex flex-wrap gap-1">
                 {item.is_race && (
                   <Badge>
@@ -357,6 +359,14 @@ export function FeedCard({ item }: { item: FeedItem }) {
                     <span aria-hidden>🏅</span> {a.title}
                   </Badge>
                 ))}
+                {!!item.segment_prs && (
+                  <Badge variant="secondary">
+                    <span aria-hidden>👑</span> Récord en{" "}
+                    {item.segment_prs === 1
+                      ? "1 tramo"
+                      : `${item.segment_prs} tramos`}
+                  </Badge>
+                )}
               </div>
             )}
             <dl className="grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-4">

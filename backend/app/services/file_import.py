@@ -485,6 +485,12 @@ def after_import(session: Session, user_id: int) -> None:
         except Exception:  # noqa: BLE001
             session.rollback()
     try:
+        from app.services.segments import match_new
+
+        match_new(session, user_id, datetime.now(UTC) - timedelta(minutes=15))
+    except Exception:  # noqa: BLE001 - los tramos son secundarios
+        session.rollback()
+    try:
         from app.services.activity_review import queue_reviews
 
         queue_reviews(session, user_id, datetime.now(UTC) - timedelta(minutes=15))

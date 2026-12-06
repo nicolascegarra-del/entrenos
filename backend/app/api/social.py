@@ -37,6 +37,7 @@ class SocialProfileOut(BaseModel):
     hide_map_ends_m: int
     show_pace: bool
     show_maps: bool
+    segments_public: bool = False
 
 
 class CountsOut(BaseModel):
@@ -59,6 +60,7 @@ class ProfileIn(BaseModel):
     hide_map_ends_m: int | None = Field(default=None, ge=0, le=1000)
     show_pace: bool | None = None
     show_maps: bool | None = None
+    segments_public: bool | None = Field(default=None, description="Aparecer en la clasificación abierta de tramos")
     share_history: bool | None = Field(
         default=None, description="Aplica la visibilidad por defecto a todo el historial"
     )
@@ -121,6 +123,7 @@ class FeedItem(BaseModel):
     is_race: bool
     track: list[tuple[float, float]] | None = Field(description="[lat, lon] con los extremos recortados")
     achievements: list[AchievementOut]
+    segment_prs: int = Field(default=0, description="Récords personales de tramo en esta actividad")
     kudos_count: int
     kudoed_by_me: bool
     comments_count: int

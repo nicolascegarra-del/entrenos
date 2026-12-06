@@ -27,6 +27,7 @@ from app.api import (
     progress,
     reviews,
     routes,
+    segments,
     social,
     sources,
     strength,
@@ -120,6 +121,9 @@ app.include_router(oura.router, prefix="/api/v1")
 app.include_router(oura.health_router, prefix="/api/v1")
 app.include_router(social.router, prefix="/api/v1")
 app.include_router(social.activity_router, prefix="/api/v1")
+app.include_router(segments.router, prefix="/api/v1")
+app.include_router(segments.activity_router, prefix="/api/v1")
+app.include_router(segments.admin_router, prefix="/api/v1")
 
 
 @app.get("/health", summary="Estado del servicio", tags=["infra"])

@@ -28,6 +28,8 @@ class SocialProfile(SQLModel, table=True):
     hide_map_ends_m: int = Field(default=300, ge=0, le=1000)
     show_pace: bool = True
     show_maps: bool = True
+    # Consentimiento para la clasificación abierta de tramos (apagado hasta que la persona lo activa).
+    segments_public: bool = False
     created_at: datetime = created_at_field()
 
 

@@ -21,6 +21,18 @@ import type {
   RestPeriod,
 } from "@/types/api";
 import type {
+  ActivitySegmentEffort,
+  AdminSegment,
+  SegmentDetail,
+  SegmentItem,
+  SegmentLeaderboard,
+  SegmentPeriod,
+  SegmentPreview,
+  SegmentScope,
+  SegmentSourceInput,
+  SegmentSport,
+} from "@/types/api";
+import type {
   ActivityVisibility,
   Duel,
   DuelInput,
@@ -2383,5 +2395,162 @@ export function useSocialSummary(enabled: boolean) {
     enabled,
     staleTime: 60_000,
     queryFn: () => apiFetch<SocialSummary>(`${SOCIAL}/summary`),
+  });
+}
+
+// ─── Tramos ──────────────────────────────────────────────────────────────────
+
+const SEGMENTS = "/api/v1/segments";
+
+/** Vuelve a pedir todo lo de tramos (listas, detalle, clasificaciones, tramos de actividades). */
+function invalidateSegments(queryClient: ReturnType<typeof useQueryClient>) {
+  return queryClient.invalidateQueries({
+    predicate: (q) => String(q.queryKey[0]).startsWith("segment"),
+  });
+}
+
+/** Tramos de la zona visible del mapa (bbox = [minLat, minLon, maxLat, maxLon]) o por nombre. */
+export function useSegmentsExplore(
+  bbox: [number, number, number, number] | null,
+  q: string,
+  sport: SegmentSport | "all",
+) {
+  const params = new URLSearchParams();
+  if (bbox) params.set("bbox", bbox.map((v) => v.toFixed(5)).join(","));
+  if (q.trim()) params.set("q", q.trim());
+  if (sport !== "all") params.set("sport", sport);
+  return useQuery({
+    queryKey: ["segments-explore", params.toString()],
+    enabled: !!bbox || !!q.trim(),
+    placeholderData: (prev) => prev,
+    queryFn: () => apiFetch<SegmentItem[]>(`${SEGMENTS}?${params}`),
+  });
+}
+
+export function useMySegments() {
+  return useQuery({
+    queryKey: ["segments-mine"],
+    queryFn: () => apiFetch<SegmentItem[]>(`${SEGMENTS}/mine`),
+  });
+}
+
+export function useSegment(id: number) {
+  return useQuery({
+    queryKey: ["segment", id],
+    enabled: Number.isFinite(id),
+    queryFn: () => apiFetch<SegmentDetail>(`${SEGMENTS}/${id}`),
+  });
+}
+
+export function useSegmentLeaderboard(
+  id: number,
+  scope: SegmentScope,
+  period: SegmentPeriod,
+) {
+  return useQuery({
+    queryKey: ["segment-board", id, scope, period],
+    enabled: Number.isFinite(id),
+    placeholderData: (prev) => prev,
+    queryFn: () =>
+      apiFetch<SegmentLeaderboard>(
+        `${SEGMENTS}/${id}/leaderboard?${new URLSearchParams({ scope, period })}`,
+      ),
+  });
+}
+
+/** Tramos recorridos en una actividad (con récord personal y puesto). */
+export function useActivitySegments(activityId: number, enabled = true) {
+  return useQuery({
+    queryKey: ["segments-activity", activityId],
+    enabled,
+    queryFn: () =>
+      apiFetch<ActivitySegmentEffort[]>(
+        `/api/v1/activities/${activityId}/segments`,
+      ),
+  });
+}
+
+/** Previsualización de un tramo (sin guardarlo): distancia, desnivel y si ya existe. */
+export function useSegmentPreview(
+  input: SegmentSourceInput | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ["segment-preview", input],
+    enabled: enabled && !!input && input.end_m > input.start_m,
+    placeholderData: (prev) => prev,
+    retry: false,
+    queryFn: () =>
+      apiFetch<SegmentPreview>(`${SEGMENTS}/preview`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+  });
+}
+
+export function useCreateSegment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SegmentSourceInput & { name: string }) =>
+      apiFetch<SegmentDetail>(SEGMENTS, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => invalidateSegments(queryClient),
+  });
+}
+
+export function useUpdateSegment(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { name?: string; hidden?: boolean }) =>
+      apiFetch(`${SEGMENTS}/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => invalidateSegments(queryClient),
+  });
+}
+
+export function useStarSegment(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) =>
+      apiFetch<{ starred: boolean }>(`${SEGMENTS}/${id}/star`, {
+        method: on ? "PUT" : "DELETE",
+      }),
+    onSuccess: () => invalidateSegments(queryClient),
+  });
+}
+
+export function useReportSegment(id: number) {
+  return useMutation({
+    mutationFn: (reason: string) =>
+      apiFetch(`${SEGMENTS}/${id}/report`, {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      }),
+  });
+}
+
+export function useAdminSegments(status: "all" | "active" | "hidden") {
+  return useQuery({
+    queryKey: ["segments-admin", status],
+    queryFn: () =>
+      apiFetch<AdminSegment[]>(
+        `/api/v1/admin/segments${status === "all" ? "" : `?status=${status}`}`,
+      ),
+  });
+}
+
+export function useAdminSegmentStatus() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, status }: { id: number; status: "active" | "hidden" }) =>
+      apiFetch<AdminSegment>(`/api/v1/admin/segments/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      }),
+    onSuccess: () => invalidateSegments(queryClient),
   });
 }

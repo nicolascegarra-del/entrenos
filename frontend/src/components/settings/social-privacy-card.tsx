@@ -116,6 +116,7 @@ function PrivacyForm({ profile }: { profile: SocialProfile }) {
         hide_map_ends_m: form.hide_map_ends_m,
         show_pace: form.show_pace,
         show_maps: form.show_maps,
+        segments_public: form.segments_public,
         share_history: shareHistory,
       },
       {
@@ -300,6 +301,13 @@ function PrivacyForm({ profile }: { profile: SocialProfile }) {
               help="El mini mapa de cada actividad, ya recortado."
               checked={form.show_maps}
               onChange={(v) => set("show_maps", v)}
+            />
+            <SwitchRow
+              id="priv-segments"
+              label="Aparecer en clasificaciones de tramos"
+              help="Tu mejor tiempo en cada tramo cuenta en la clasificación de todo KTrain. Quien no te sigue solo ve un alias («Atleta 4821»), el tiempo y el mes: nunca tu nombre, tu FC ni tu recorrido. Tus actividades «Solo yo» nunca cuentan."
+              checked={form.segments_public}
+              onChange={(v) => set("segments_public", v)}
             />
             <SwitchRow
               id="priv-history"

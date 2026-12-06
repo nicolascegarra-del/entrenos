@@ -1,4 +1,5 @@
 from celery import Celery
+from celery.schedules import crontab
 from celery.signals import setup_logging as celery_setup_logging
 
 from app.core.config import get_settings
@@ -24,6 +25,7 @@ celery_app = Celery(
         "app.tasks.coach",
         "app.tasks.oura",
         "app.tasks.social",
+        "app.tasks.segments",
     ],
 )
 celery_app.conf.update(
@@ -58,6 +60,7 @@ celery_app.conf.update(
         # Amigos: cierre de duelos vencidos (ganador o empate) y avisos cuando te adelantan en un duelo.
         "social-close-duels": {"task": "social.close_duels", "schedule": 3600},
         "social-duel-overtakes": {"task": "social.duel_overtakes", "schedule": 3600},
+        "segments-popular": {"task": "segments.popular", "schedule": crontab(hour=4, minute=30, day_of_week=1)},
     },
 )
 

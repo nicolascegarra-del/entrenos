@@ -1673,6 +1673,8 @@ export interface SocialProfile {
   hide_map_ends_m: number;
   show_pace: boolean;
   show_maps: boolean;
+  /** Aparecer en la clasificación abierta de tramos (apagado hasta que la persona lo activa). */
+  segments_public: boolean;
 }
 
 export interface SocialMe {
@@ -1690,6 +1692,7 @@ export interface SocialProfileInput {
   hide_map_ends_m?: number;
   show_pace?: boolean;
   show_maps?: boolean;
+  segments_public?: boolean;
   share_history?: boolean;
 }
 
@@ -1728,6 +1731,8 @@ export interface FeedItem {
   /** Traza simplificada [lat, lon] sin los extremos ocultos (null si oculta sus mapas). */
   track: [number, number][] | null;
   achievements: { title: string; kind: string }[];
+  /** Récords personales de tramo en esta actividad. */
+  segment_prs?: number;
   kudos_count: number;
   kudoed_by_me: boolean;
   comments_count: number;
@@ -1825,4 +1830,112 @@ export interface SocialSummary {
   next_name: string | null;
   metric: "km";
   active_duel: Duel | null;
+}
+
+// ─── Tramos ──────────────────────────────────────────────────────────────────
+
+export type SegmentSport = "running" | "cycling";
+
+export interface SegmentBrief {
+  id: number;
+  name: string;
+  sport: SegmentSport;
+  distance_m: number;
+  elev_gain_m: number;
+  avg_grade: number;
+  source: "user" | "auto";
+  start: [number, number] | null;
+}
+
+export interface SegmentItem extends SegmentBrief {
+  polyline: [number, number][];
+  /** Personas distintas que lo han recorrido. */
+  people: number;
+  my_best_s: number | null;
+  my_count: number;
+  starred: boolean;
+  /** Lo has creado tú. */
+  mine: boolean;
+}
+
+export interface SegmentDetail extends SegmentItem {
+  /** [distancia_m, altitud] a lo largo del tramo. */
+  profile: [number, number][];
+  can_edit: boolean;
+  my_efforts: {
+    id: number;
+    activity_id: number;
+    elapsed_s: number;
+    avg_hr: number | null;
+    date: string;
+  }[];
+}
+
+export interface SegmentBoardEntry {
+  rank: number;
+  elapsed_s: number;
+  /** YYYY-MM (nunca la fecha exacta). */
+  month: string;
+  is_me: boolean;
+  /** Solo para las personas que sigues. */
+  person: PersonRef | null;
+  /** «Atleta 4821» para el resto. */
+  alias: string | null;
+}
+
+export type SegmentScope = "all" | "friends";
+export type SegmentPeriod = "all" | "year" | "month";
+
+export interface SegmentLeaderboard {
+  segment_id: number;
+  scope: SegmentScope;
+  period: SegmentPeriod;
+  total: number;
+  best_s: number | null;
+  median_s: number | null;
+  histogram: { from_s: number; to_s: number; count: number }[];
+  top: SegmentBoardEntry[];
+  friends: SegmentBoardEntry[];
+  me: SegmentBoardEntry | null;
+  /** Top X % (1 = el mejor). */
+  percentile: number | null;
+  /** Si participas en la clasificación abierta (si no, «serías el…»). */
+  me_public: boolean;
+}
+
+/** Origen de un tramo: una actividad o una ruta tuya, entre dos distancias (m). */
+export interface SegmentSourceInput {
+  activity_id?: number;
+  route_id?: number;
+  start_m: number;
+  end_m: number;
+}
+
+export interface SegmentPreview {
+  sport: SegmentSport;
+  polyline: [number, number, number | null][];
+  distance_m: number;
+  elev_gain_m: number;
+  avg_grade: number;
+  duplicate: SegmentBrief | null;
+}
+
+export interface ActivitySegmentEffort {
+  effort_id: number;
+  segment: SegmentBrief;
+  elapsed_s: number;
+  /** Solo para el dueño de la actividad. */
+  avg_hr: number | null;
+  personal_rank: number;
+  personal_count: number;
+  is_pr: boolean;
+  /** Puesto en la clasificación abierta. */
+  rank: number;
+  total: number;
+}
+
+export interface AdminSegment extends SegmentBrief {
+  status: "active" | "hidden";
+  reports: number;
+  created_at: string | null;
 }

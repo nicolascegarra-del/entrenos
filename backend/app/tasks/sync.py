@@ -16,6 +16,7 @@ from app.services.injury import injury_report
 from app.services.limits import history_since
 from app.services.notifications import overload, sync_failed
 from app.services.profile import apply_garmin_profile
+from app.services.segments import match_new as match_segments
 from app.services.storage import get_storage
 from app.services.sync_schedule import get_user_settings, is_due, last_run_start
 from app.services.sync_service import run_sync
@@ -72,6 +73,7 @@ def sync_user(user_id: int, days: int = 7, max_new: int | None = 50) -> str:
                 if run.new_activities:
                     _safe(lambda s, u: overload(s, u, injury_report(s, u)), session, user_id)
                     _safe(evaluate_achievements, session, user_id)  # logros nuevos (y su aviso)
+                    _safe(match_segments, session, user_id, run.started_at)  # pasadas por tramos
                     # Análisis de la IA de cada entreno nuevo (si el usuario lo tiene activado).
                     _safe(queue_reviews, session, user_id, run.started_at)
             else:

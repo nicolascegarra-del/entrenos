@@ -98,6 +98,7 @@ export const SECTIONS: Section[] = [
       { href: "/social", label: "Feed" },
       { href: "/social/ranking", label: "Clasificación" },
       { href: "/social/duelos", label: "Duelos" },
+      { href: "/social/tramos", label: "Tramos" },
       // Los perfiles públicos (/u/@handle) cuelgan de Personas.
       { href: "/social/personas", label: "Personas", paths: ["/u"] },
     ],

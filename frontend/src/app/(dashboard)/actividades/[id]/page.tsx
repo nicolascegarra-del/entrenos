@@ -18,6 +18,7 @@ import { ReviewCard } from "@/components/activity/review-card";
 import { ActivityTestCard, MarkTest } from "@/components/tests/activity-test";
 import { LactateForm } from "@/components/tests/test-forms";
 import { RouteCard } from "@/components/activity/route-card";
+import { ActivitySegments } from "@/components/segments/activity-segments";
 import { ActivitySocial } from "@/components/social/activity-social";
 import {
   StreamCharts,
@@ -42,6 +43,7 @@ import {
 } from "@/hooks/use-api";
 import { ApiError } from "@/lib/api";
 import { usesShoes } from "@/lib/gear";
+import { haversine } from "@/lib/segments";
 import {
   formatDateTime,
   formatDistance,
@@ -215,14 +217,27 @@ export default function ActivityDetailPage() {
     !!activity,
   );
 
-  const route = useMemo<LatLngTuple[]>(() => {
+  // Pista GPS y su distancia acumulada, igual que la calcula el servidor para los tramos
+  // (distancia del reloj si la hay; si no, por GPS; nunca retrocede).
+  const { route, routeCum } = useMemo(() => {
     const lat = streams?.channels.lat ?? [];
     const lon = streams?.channels.lon ?? [];
-    return lat.flatMap((la, i) =>
-      la != null && lon[i] != null
-        ? [[la, lon[i] as number] as LatLngTuple]
-        : [],
-    );
+    const dist = streams?.channels.distance ?? [];
+    const pts: LatLngTuple[] = [];
+    const cum: number[] = [];
+    lat.forEach((la, i) => {
+      const lo = lon[i];
+      if (la == null || lo == null || (la === 0 && lo === 0)) return;
+      const prev = cum.length ? cum[cum.length - 1] : 0;
+      let d = dist[i] ?? null;
+      if (d == null)
+        d = pts.length
+          ? prev + haversine(pts[pts.length - 1] as [number, number], [la, lo])
+          : 0;
+      pts.push([la, lo]);
+      cum.push(Math.max(d, prev));
+    });
+    return { route: pts, routeCum: cum };
   }, [streams]);
 
   if (isPending) {
@@ -414,6 +429,12 @@ export default function ActivityDetailPage() {
       <FeedbackCard activityId={activity.id} />
 
       <ActivitySocial activity={activity} />
+
+      <ActivitySegments
+        activityId={activity.id}
+        points={route}
+        cum={routeCum}
+      />
 
       {route.length > 1 && <RouteCard activityId={activity.id} />}
     </article>

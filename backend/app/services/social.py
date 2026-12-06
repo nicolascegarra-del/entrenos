@@ -209,6 +209,7 @@ def profile_out(p: SocialProfile) -> dict:
         "hide_map_ends_m": p.hide_map_ends_m,
         "show_pace": p.show_pace,
         "show_maps": p.show_maps,
+        "segments_public": p.segments_public,
     }
 
 
@@ -247,7 +248,7 @@ def save_profile(session: Session, user_id: int, data: dict) -> SocialProfile:
         raise SocialError(409, "HANDLE_TAKEN", "Ese @ ya está cogido. Prueba con otro.")
     profile = get_profile(session, user_id) or SocialProfile(user_id=user_id, display_name="", handle=handle)
     for key in ("display_name", "handle", "bio", "visibility", "default_activity_visibility", "hide_map_ends_m",
-                "show_pace", "show_maps"):  # fmt: skip
+                "show_pace", "show_maps", "segments_public"):  # fmt: skip
         if data.get(key) is not None:
             setattr(profile, key, data[key])
     session.add(profile)
@@ -592,6 +593,9 @@ def feed_items(session: Session, viewer_id: int, rows: list[tuple[Activity, Soci
     comments = dict(session.exec(select(ActivityComment.activity_id, func.count()).where(
         col(ActivityComment.activity_id).in_(ids), col(ActivityComment.deleted_at).is_(None)
     ).group_by(ActivityComment.activity_id)).all())  # fmt: skip
+    from app.services.segments import pr_counts
+
+    segment_prs = pr_counts(session, ids)
     achievements: dict[int, list[dict]] = {}
     for aid, title, kind in session.exec(select(Achievement.activity_id, Achievement.title, Achievement.kind).where(
         col(Achievement.activity_id).in_(ids)).order_by(Achievement.id)).all():  # fmt: skip
@@ -621,6 +625,7 @@ def feed_items(session: Session, viewer_id: int, rows: list[tuple[Activity, Soci
             "is_race": a.is_race,
             "track": track,
             "achievements": achievements.get(a.id, []),
+            "segment_prs": segment_prs.get(a.id, 0),
             "kudos_count": kudos.get(a.id, 0),
             "kudoed_by_me": a.id in kudoed,
             "comments_count": comments.get(a.id, 0),

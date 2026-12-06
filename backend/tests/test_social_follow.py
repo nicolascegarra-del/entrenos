@@ -42,6 +42,7 @@ def test_put_me_cuando_datos_validos_entonces_crea_con_valores_por_defecto(sessi
         "hide_map_ends_m": 300,
         "show_pace": True,
         "show_maps": True,
+        "segments_public": False,  # la clasificación abierta de tramos, apagada hasta que se activa
     }
     res = client.put(
         "/api/v1/social/me",

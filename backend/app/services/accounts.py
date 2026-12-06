@@ -50,6 +50,9 @@ from app.models import (
     PlanProposal,
     RaceGoal,
     RestPeriod,
+    Segment,
+    SegmentEffort,
+    SegmentStar,
     SocialProfile,
     StrengthSet,
     SyncRun,
@@ -292,6 +295,9 @@ def export_user_data(session: Session, user: User) -> dict:
         "kudos_given": _dump(session.exec(select(Kudos).where(Kudos.user_id == uid)).all()),
         "comments_written": _dump(session.exec(select(ActivityComment).where(ActivityComment.author_id == uid)).all()),
         "duels": _dump(session.exec(select(Duel).where(or_(Duel.challenger_id == uid, Duel.opponent_id == uid))).all()),
+        "segments_created": _dump(session.exec(select(Segment).where(Segment.creator_id == uid)).all()),
+        "segment_efforts": _dump(session.exec(select(SegmentEffort).where(SegmentEffort.user_id == uid)).all()),
+        "segment_stars": _dump(session.exec(select(SegmentStar).where(SegmentStar.user_id == uid)).all()),
     }
 
 

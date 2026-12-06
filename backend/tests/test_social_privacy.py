@@ -155,6 +155,7 @@ def test_feed_y_perfil_cuando_otra_persona_entonces_nunca_fc_salud_ni_email(sess
         "is_race",
         "track",
         "achievements",
+        "segment_prs",
         "kudos_count",
         "kudoed_by_me",
         "comments_count",
