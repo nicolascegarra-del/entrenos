@@ -12,4 +12,16 @@ describe("timeAgo", () => {
     expect(timeAgo("2026-10-22T10:00:00Z", now)).toBe("hace 1 día");
     expect(timeAgo("2026-10-20T10:00:00Z", now)).toBe("hace 3 días");
   });
+
+  it("pasa a meses y años en periodos largos", () => {
+    expect(timeAgo("2026-09-24T12:00:00Z", now)).toBe("hace 29 días");
+    expect(timeAgo("2026-09-20T12:00:00Z", now)).toBe("hace 1 mes");
+    expect(timeAgo("2026-04-23T12:00:00Z", now)).toBe("hace 6 meses");
+    expect(timeAgo("2025-10-20T12:00:00Z", now)).toBe("hace 1 año");
+    expect(timeAgo("2023-10-01T12:00:00Z", now)).toBe("hace 3 años");
+  });
+
+  it("una fecha futura (reloj desfasado) cuenta como «ahora»", () => {
+    expect(timeAgo("2026-10-23T12:05:00Z", now)).toBe("ahora");
+  });
 });

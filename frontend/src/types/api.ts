@@ -574,6 +574,8 @@ export interface AdminUserRow {
   locked: boolean;
   created_at: string;
   last_login_at: string | null;
+  /** Último acceso real (login o renovación de sesión); null = nunca ha entrado. */
+  last_seen_at: string | null;
   garmin: "none" | "ok" | "expired";
   last_sync: { at: string; status: string; error: string | null } | null;
   activities: number;

@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQueries,
@@ -6,6 +7,11 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import {
+  adminUsersPath,
+  DEFAULT_USER_SORT,
+  type UserSort,
+} from "@/lib/admin-users";
 import { ApiError, apiFetch } from "@/lib/api";
 import { moduleOn, type ModuleKey, type Modules } from "@/lib/modules";
 import type {
@@ -1019,13 +1025,11 @@ export function useDisconnectGarmin() {
 
 // ─── Administración ──────────────────────────────────────────────────────────
 
-export function useAdminUsers(q: string) {
+export function useAdminUsers(q: string, sort: UserSort = DEFAULT_USER_SORT) {
   return useQuery({
-    queryKey: ["admin-users", q],
-    queryFn: () =>
-      apiFetch<UsersPage>(
-        `/api/v1/admin/users?limit=200${q ? `&q=${encodeURIComponent(q)}` : ""}`,
-      ),
+    queryKey: ["admin-users", q, sort.sort, sort.order],
+    queryFn: () => apiFetch<UsersPage>(adminUsersPath(q, sort)),
+    placeholderData: keepPreviousData,
   });
 }
 

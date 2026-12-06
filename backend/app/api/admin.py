@@ -69,6 +69,8 @@ class AdminUserRow(BaseModel):
     locked: bool
     created_at: datetime
     last_login_at: datetime | None
+    # Último acceso real (login o renovación de sesión); None = nunca ha entrado.
+    last_seen_at: datetime | None
     garmin: str  # none | ok | expired
     last_sync: SyncBrief | None
     activities: int
@@ -237,6 +239,7 @@ def _rows(session: Session, users: list[User]) -> list[AdminUserRow]:
             locked=accounts.is_locked(u),
             created_at=u.created_at,
             last_login_at=u.last_login_at,
+            last_seen_at=u.last_seen_at or u.last_login_at,
             garmin=garmin.get(u.id, "none"),
             last_sync=syncs.get(u.id),
             activities=activities.get(u.id, 0),
@@ -277,6 +280,11 @@ def list_users(
     _: AdminUser,
     q: Annotated[str | None, Query(max_length=100, description="Buscar por email")] = None,
     status_filter: Annotated[UserStatus | None, Query(alias="status")] = None,
+    sort: Annotated[
+        Literal["created", "last_seen"],
+        Query(description="created: pendientes primero y luego por alta; last_seen: por último acceso"),
+    ] = "created",
+    order: Annotated[Literal["asc", "desc"], Query(description="Sentido del orden")] = "desc",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> UsersPage:
@@ -286,10 +294,15 @@ def list_users(
     if status_filter:
         query = query.where(User.status == status_filter)
     total = session.exec(select(func.count()).select_from(query.subquery())).one()
-    # Pendientes primero (esperan una decisión), luego por fecha de alta.
-    users = session.exec(
-        query.order_by((User.status != UserStatus.PENDING), col(User.created_at).desc()).offset(offset).limit(limit)
-    ).all()
+    if sort == "last_seen":
+        # Quien nunca ha entrado va siempre al final; el id desempata para que la paginación sea estable.
+        seen = col(User.last_seen_at)
+        ordering = (seen.desc().nulls_last() if order == "desc" else seen.asc().nulls_last(), col(User.id))
+    else:
+        # Pendientes primero (esperan una decisión), luego por fecha de alta.
+        created = col(User.created_at)
+        ordering = (User.status != UserStatus.PENDING, created.desc() if order == "desc" else created.asc())
+    users = session.exec(query.order_by(*ordering).offset(offset).limit(limit)).all()
     return UsersPage(items=_rows(session, list(users)), total=total)
 
 

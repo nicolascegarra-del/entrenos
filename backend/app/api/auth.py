@@ -168,6 +168,7 @@ def refresh(
     user = session.get(User, user_id)
     if user is None or user.status != UserStatus.ACTIVE or user.token_version != version:
         raise unauthorized
+    accounts.register_activity(session, user)
     return _token_response(response, user)
 
 

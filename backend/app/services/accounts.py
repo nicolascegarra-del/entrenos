@@ -113,8 +113,24 @@ def register_failed_login(session: Session, user: User) -> None:
 
 
 def register_login(session: Session, user: User) -> None:
-    user.failed_logins, user.locked_until, user.last_login_at = 0, None, now()
+    user.failed_logins, user.locked_until = 0, None
+    user.last_login_at = user.last_seen_at = now()
     user.inactivity_warned_at = None  # volver a entrar cancela el borrado por inactividad
+    session.add(user)
+    session.commit()
+
+
+# Margen entre escrituras de last_seen_at: varias pestañas renuevan casi a la vez y no hace falta más precisión.
+SEEN_THROTTLE = timedelta(minutes=5)
+
+
+def register_activity(session: Session, user: User) -> None:
+    """Anota uso real de la app (renovación del token); como entrar, cancela el aviso por inactividad."""
+    at = now()
+    if user.last_seen_at is not None and at - user.last_seen_at < SEEN_THROTTLE:
+        return
+    user.last_seen_at = at
+    user.inactivity_warned_at = None
     session.add(user)
     session.commit()
 
@@ -377,7 +393,7 @@ def housekeeping(
             result["inactive_deleted"] += 1
     idle_since = at - timedelta(days=INACTIVE_WARN_DAYS)
     for user in session.exec(basic.where(col(User.inactivity_warned_at).is_(None))).all():
-        last_seen = user.last_login_at or user.created_at
+        last_seen = user.last_seen_at or user.last_login_at or user.created_at
         if last_seen < idle_since:
             warn(user.email, INACTIVE_DELETE_DAYS)
             user.inactivity_warned_at = at

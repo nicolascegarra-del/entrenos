@@ -36,6 +36,8 @@ class User(SQLModel, table=True):
     failed_logins: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
     locked_until: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
     last_login_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
+    # Última actividad real: login o renovación del token (la app renueva al abrirse y cada 15 min de uso).
+    last_seen_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), index=True))
     # Configuración guiada (/bienvenida) terminada u omitida; None = se muestra al entrar.
     onboarded_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
     # Aviso por inactividad enviado (cuentas Básicas); entrar lo borra. Ver accounts.housekeeping.
