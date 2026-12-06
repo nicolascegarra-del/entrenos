@@ -60,6 +60,7 @@ celery_app.conf.update(
         # Amigos: cierre de duelos vencidos (ganador o empate) y avisos cuando te adelantan en un duelo.
         "social-close-duels": {"task": "social.close_duels", "schedule": 3600},
         "social-duel-overtakes": {"task": "social.duel_overtakes", "schedule": 3600},
+        "segments-close-challenges": {"task": "segments.close_challenges", "schedule": 3600},
         "segments-popular": {"task": "segments.popular", "schedule": crontab(hour=4, minute=30, day_of_week=1)},
     },
 )

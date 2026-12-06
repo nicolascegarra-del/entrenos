@@ -363,8 +363,18 @@ def _notify_lost_lead(session: Session, seg: Segment, prev: tuple[int, float] | 
 
 def match_new(session: Session, user_id: int, since: datetime) -> int:
     """Tras sincronizar: pasadas de las actividades nuevas de la persona (desde `since`)."""
+    from app.services import route_challenges
+
     acts = session.exec(select(Activity).where(Activity.user_id == user_id, Activity.created_at >= since)).all()
-    return sum(len(match_activity(session, a)) for a in acts)
+    total = 0
+    for a in acts:
+        total += len(match_activity(session, a))
+        try:
+            route_challenges.match_activity(session, a)  # retos con recorrido de esa persona
+        except Exception:  # noqa: BLE001 - un reto no debe romper los tramos
+            session.rollback()
+            logger.warning("No se pudo comprobar los retos de una actividad")
+    return total
 
 
 def _activities_for(session: Session, seg: Segment, user_ids: list[int] | None) -> list[Activity]:

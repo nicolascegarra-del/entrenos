@@ -1939,3 +1939,62 @@ export interface AdminSegment extends SegmentBrief {
   reports: number;
   created_at: string | null;
 }
+
+// ─── Retos con recorrido ─────────────────────────────────────────────────────
+
+export type RouteChallengeSource = "activity" | "route" | "segment";
+export type RouteChallengeStatus =
+  "pending" | "active" | "finished" | "declined" | "cancelled" | "expired";
+
+/** Reto con recorrido visto por quien lo pide (`role`, `my_best_s`, `winner` relativos a ti). */
+export interface RouteChallenge {
+  id: number;
+  name: string;
+  sport: SegmentSport;
+  source: RouteChallengeSource;
+  distance_m: number;
+  /** `beat_time`: bate un tiempo; `fastest`: el más rápido de los dos al final del plazo. */
+  mode: "beat_time" | "fastest";
+  target_s: number | null;
+  deadline: string;
+  days_left: number;
+  status: RouteChallengeStatus;
+  role: "challenger" | "opponent";
+  other: PersonRef;
+  my_best_s: number | null;
+  their_best_s: number | null;
+  winner: "me" | "other" | null;
+  created_at: string;
+}
+
+export interface RouteChallengeDetail extends RouteChallenge {
+  geometry: [number, number][];
+  can_rematch: boolean;
+}
+
+export interface RouteChallengeLists {
+  incoming: RouteChallenge[];
+  outgoing: RouteChallenge[];
+  active: RouteChallenge[];
+  history: RouteChallenge[];
+}
+
+export interface RouteChallengeInput {
+  opponent_id: number;
+  source: RouteChallengeSource;
+  source_id: number;
+  days: number;
+}
+
+/** Fantasma: `gap_s` > 0 = el retado iba por detrás del retador en ese punto. */
+export interface ChallengeGhost {
+  available: boolean;
+  distance_m: number;
+  points: { distance_m: number; gap_s: number }[];
+  splits: {
+    km: number;
+    challenger: number | null;
+    opponent: number | null;
+    diff: number | null;
+  }[];
+}

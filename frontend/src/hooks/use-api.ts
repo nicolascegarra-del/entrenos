@@ -37,6 +37,10 @@ import type {
   Duel,
   DuelInput,
   DuelLists,
+  ChallengeGhost,
+  RouteChallengeDetail,
+  RouteChallengeInput,
+  RouteChallengeLists,
   FeedPage,
   KudosState,
   Leaderboard,
@@ -2387,6 +2391,72 @@ export const useDuelAction = () =>
     ({ id, action }: { id: number; action: "accept" | "decline" | "cancel" }) =>
       apiFetch<Duel>(`${SOCIAL}/duels/${id}/${action}`, { method: "POST" }),
   );
+
+// ─── Retos con recorrido ─────────────────────────────────────────────────────
+
+const CHALLENGES = `${SOCIAL}/challenges`;
+
+export function useRouteChallenges(enabled = true) {
+  return useQuery({
+    queryKey: ["social-route-challenges"],
+    enabled,
+    queryFn: () => apiFetch<RouteChallengeLists>(CHALLENGES),
+  });
+}
+
+export function useRouteChallenge(id: number | null) {
+  return useQuery({
+    queryKey: ["social-route-challenge", id],
+    enabled: id != null,
+    queryFn: () => apiFetch<RouteChallengeDetail>(`${CHALLENGES}/${id}`),
+  });
+}
+
+/** Las dos mejores pasadas alineadas (solo cuando las dos personas tienen tiempo). */
+export function useChallengeGhost(id: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ["social-route-challenge-ghost", id],
+    enabled,
+    queryFn: () => apiFetch<ChallengeGhost>(`${CHALLENGES}/${id}/ghost`),
+  });
+}
+
+export const useCreateRouteChallenge = () =>
+  useSocialAction((input: RouteChallengeInput) =>
+    apiFetch<RouteChallengeDetail>(CHALLENGES, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  );
+
+export const useRouteChallengeAction = () =>
+  useSocialAction(
+    ({ id, action }: { id: number; action: "accept" | "decline" | "cancel" }) =>
+      apiFetch<RouteChallengeDetail>(`${CHALLENGES}/${id}/${action}`, {
+        method: "POST",
+      }),
+  );
+
+export const useRematchRouteChallenge = () =>
+  useSocialAction(({ id, days }: { id: number; days: number }) =>
+    apiFetch<RouteChallengeDetail>(`${CHALLENGES}/${id}/rematch`, {
+      method: "POST",
+      body: JSON.stringify({ days }),
+    }),
+  );
+
+/** Copia el recorrido del reto a «Mis rutas» (para mandarlo al reloj desde el plan). */
+export function useSaveChallengeRoute() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) =>
+      apiFetch<{ route_id: number }>(`${CHALLENGES}/${id}/save-route`, {
+        method: "POST",
+      }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["planned-routes"] }),
+  });
+}
 
 /** Resumen para Hoy (puesto entre amigos y duelo activo). */
 export function useSocialSummary(enabled: boolean) {

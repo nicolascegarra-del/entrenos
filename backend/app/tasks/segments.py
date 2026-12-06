@@ -4,7 +4,7 @@ from sqlmodel import Session
 
 from app.core.db import engine
 from app.models import Segment
-from app.services import segments
+from app.services import route_challenges, segments
 from app.tasks.celery_app import celery_app
 
 
@@ -21,3 +21,10 @@ def popular_task() -> int:
     """Cada lunes: recorridos repetidos por al menos 5 personas con consentimiento → tramo automático."""
     with Session(engine) as session:
         return segments.popular_segments(session)
+
+
+@celery_app.task(name="segments.close_challenges")
+def close_challenges_task() -> int:
+    """Cada hora: cierra los retos con recorrido vencidos y avisa 2 días antes del final."""
+    with Session(engine) as session:
+        return route_challenges.close_expired(session)

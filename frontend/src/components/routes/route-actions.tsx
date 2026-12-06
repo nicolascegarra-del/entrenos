@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { AskCoach } from "@/components/activity/ask-ai";
+import { ChallengeButton } from "@/components/challenges/challenge-dialog";
 import { Button } from "@/components/ui/button";
 import { useDeleteRoute, usePlans, useSetSessionRoute } from "@/hooks/use-api";
 import { ApiError, authFetch, parseError } from "@/lib/api";
@@ -76,6 +77,7 @@ export function RouteActions({ route }: { route: PlannedRouteDetail }) {
           Exportar GPX para el reloj
         </Button>
         <AskCoach question={question} />
+        <ChallengeButton source="route" sourceId={route.id} />
       </div>
       <p className="text-xs text-muted-foreground">
         Importa el GPX en Garmin Connect (Entrenamiento → Recorridos →

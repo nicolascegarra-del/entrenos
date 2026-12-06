@@ -12,6 +12,7 @@ from app.api import (
     ai,
     apple,
     auth,
+    challenges,
     coach,
     devices,
     garmin,
@@ -121,6 +122,7 @@ app.include_router(oura.router, prefix="/api/v1")
 app.include_router(oura.health_router, prefix="/api/v1")
 app.include_router(social.router, prefix="/api/v1")
 app.include_router(social.activity_router, prefix="/api/v1")
+app.include_router(challenges.router, prefix="/api/v1")
 app.include_router(segments.router, prefix="/api/v1")
 app.include_router(segments.activity_router, prefix="/api/v1")
 app.include_router(segments.admin_router, prefix="/api/v1")

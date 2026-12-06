@@ -4,6 +4,7 @@ import type { LatLngTuple } from "leaflet";
 import { ChevronRight, Flag } from "lucide-react";
 import Link from "next/link";
 
+import { ChallengeButton } from "@/components/challenges/challenge-dialog";
 import { SegmentCreator } from "@/components/segments/segment-creator";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,17 +41,20 @@ export function ActivitySegments({
   if (!efforts.length && !canCreate) return null;
   return (
     <Card className="shadow-sm" data-tour="activity-segments">
-      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle className="flex items-center gap-2 font-heading text-lg">
           <Flag className="size-5 text-klyp-accent" aria-hidden /> Tramos
         </CardTitle>
         {canCreate && (
-          <SegmentCreator
-            activityId={activityId}
-            points={points}
-            cum={cum}
-            hideM={me?.profile?.hide_map_ends_m ?? 300}
-          />
+          <div className="flex flex-wrap justify-end gap-2">
+            <ChallengeButton source="activity" sourceId={activityId} />
+            <SegmentCreator
+              activityId={activityId}
+              points={points}
+              cum={cum}
+              hideM={me?.profile?.hide_map_ends_m ?? 300}
+            />
+          </div>
         )}
       </CardHeader>
       <CardContent>

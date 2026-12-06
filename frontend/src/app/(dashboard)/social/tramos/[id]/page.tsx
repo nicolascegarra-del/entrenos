@@ -9,6 +9,7 @@ import { useState } from "react";
 import { Area, AreaChart, ResponsiveContainer, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 
+import { ChallengeButton } from "@/components/challenges/challenge-dialog";
 import { PageHeader } from "@/components/layout/page-header";
 import { SegmentLeaderboard } from "@/components/segments/segment-leaderboard";
 import { ErrorState } from "@/components/states";
@@ -276,6 +277,7 @@ export default function SegmentPage() {
               <Star className={seg.starred ? "fill-current" : ""} aria-hidden />
               {seg.starred ? "Con estrella" : "Estrella"}
             </Button>
+            <ChallengeButton source="segment" sourceId={seg.id} />
             {seg.can_edit && <OwnerActions seg={seg} />}
           </div>
         }

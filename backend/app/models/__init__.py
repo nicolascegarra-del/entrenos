@@ -12,6 +12,7 @@ from app.models.ai import (
     ChatConversation,
     ChatMessage,
 )
+from app.models.challenge import RouteChallenge
 from app.models.coach import CoachMemory, CoachSettings, PlanProposal, WeeklyCheckin
 from app.models.gear import Gear
 from app.models.goal import RaceGoal
@@ -47,6 +48,7 @@ from app.models.training import TrainingPlan, TrainingPlanWeek
 from app.models.user import AccountTier, User, UserStatus
 
 __all__ = [
+    "RouteChallenge",
     "Segment",
     "SegmentEffort",
     "SegmentReport",

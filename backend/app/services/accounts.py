@@ -50,6 +50,7 @@ from app.models import (
     PlanProposal,
     RaceGoal,
     RestPeriod,
+    RouteChallenge,
     Segment,
     SegmentEffort,
     SegmentStar,
@@ -298,6 +299,13 @@ def export_user_data(session: Session, user: User) -> dict:
         "segments_created": _dump(session.exec(select(Segment).where(Segment.creator_id == uid)).all()),
         "segment_efforts": _dump(session.exec(select(SegmentEffort).where(SegmentEffort.user_id == uid)).all()),
         "segment_stars": _dump(session.exec(select(SegmentStar).where(SegmentStar.user_id == uid)).all()),
+        "route_challenges": _dump(
+            session.exec(
+                select(RouteChallenge).where(
+                    or_(RouteChallenge.challenger_id == uid, RouteChallenge.opponent_id == uid)
+                )
+            ).all()
+        ),
     }
 
 
