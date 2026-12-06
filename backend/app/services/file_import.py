@@ -503,3 +503,6 @@ def after_import(session: Session, user_id: int) -> None:
         queue_reviews(session, user_id, datetime.now(UTC) - timedelta(minutes=15))
     except Exception:  # noqa: BLE001 - el análisis es secundario
         session.rollback()
+    from app.services.morning_check import enqueue_after_sync
+
+    enqueue_after_sync(session, user_id)  # chequeo de la mañana si es la primera del día (nunca falla)

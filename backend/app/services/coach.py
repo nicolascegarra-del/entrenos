@@ -259,6 +259,8 @@ def decide(session: Session, user_id: int, proposal_id: int, accept: bool) -> Pl
             planned.title = c["title"]
         if c.get("notes"):
             planned.notes = c["notes"]
+        if c.get("test_protocol"):  # test de recalibrado propuesto por el chequeo de la mañana
+            planned.test_protocol, planned.session_kind = c["test_protocol"], "test"
         if c.get("blocks") is not None:
             for b in session.exec(select(PlannedBlock).where(PlannedBlock.session_id == planned.id)).all():
                 session.delete(b)

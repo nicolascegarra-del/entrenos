@@ -9,7 +9,7 @@ from sqlmodel import select
 
 from app.api.deps import CurrentUser, SessionDep, require_module
 from app.models import CoachMemory, PlannedSession, PlanProposal, WeeklyCheckin
-from app.services import coach, weekly_review
+from app.services import coach, morning_check, weekly_review
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +74,14 @@ class ProposalOut(BaseModel):
     change: dict
     status: str
     created_at: datetime
+
+
+class MorningCheckOut(BaseModel):
+    day: date
+    decision: str | None  # mantener | suavizar | cambiar | descansar (None = sin chequeo hoy)
+    message: str | None
+    proposal: ProposalOut | None
+    test_proposal: ProposalOut | None
 
 
 def _settings_out(session: SessionDep, user_id: int) -> CoachSettingsOut:
@@ -205,3 +213,39 @@ def decide_proposal(proposal_id: int, decision: str, session: SessionDep, user: 
         code = status.HTTP_404_NOT_FOUND if "no encontrada" in str(exc) else status.HTTP_409_CONFLICT
         raise HTTPException(code, str(exc)) from exc
     return _proposal_out(session, p)
+
+
+def _morning_out(session: SessionDep, user_id: int) -> MorningCheckOut:
+    v = morning_check.today_view(session, user_id)
+    out = {k: _proposal_out(session, v[k]) if v[k] else None for k in ("proposal", "test_proposal")}
+    return MorningCheckOut(day=v["day"], decision=v["decision"], message=v["message"], **out)
+
+
+@router.get(
+    "/morning-check",
+    summary="Chequeo de la mañana de hoy",
+    description="Decisión del entrenador sobre la sesión de hoy (mantener, suavizar, cambiar o descansar), su "
+    "propuesta de cambio y, si las zonas están viejas, el test de recalibrado propuesto. Sin chequeo hoy, "
+    "`decision` es null.",
+)
+def get_morning_check(session: SessionDep, user: CurrentUser) -> MorningCheckOut:
+    return _morning_out(session, user.id)
+
+
+@router.post(
+    "/morning-check/{action}",
+    summary="Aceptar o mantener la propuesta del chequeo de hoy",
+    description="`accept` aplica la propuesta a la sesión de hoy; `keep` la rechaza y la sesión sigue igual. "
+    "404 si no hay propuesta pendiente hoy.",
+)
+def decide_morning_check(action: str, session: SessionDep, user: CurrentUser) -> MorningCheckOut:
+    if action not in ("accept", "keep"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Acción desconocida.")
+    proposal = morning_check.today_view(session, user.id)["proposal"]
+    if proposal is None or proposal.status != "pending":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay ninguna propuesta pendiente hoy.")
+    try:
+        coach.decide(session, user.id, proposal.id, action == "accept")
+    except coach.CoachError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    return _morning_out(session, user.id)

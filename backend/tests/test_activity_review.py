@@ -110,7 +110,7 @@ def test_genera_y_avisa(session, user, monkeypatch):
     out = svc.generate(session, review.id)
     assert out.status == "done" and out.content.startswith("**Cómo ha ido**") and out.tools == ["Tus zonas y umbrales"]
     assert out.input_tokens == 900 and svc.provider_label(out) == "Claude · claude-haiku-5-5"
-    assert "**Próximos días**" in seen["system"] and "detalle_actividad" in seen["tools"]
+    assert "**Efecto en tu semana**" in seen["system"] and "detalle_actividad" in seen["tools"]
     assert "Detalle de «Rodaje»" in seen["question"]  # datos ya calculados
     assert sent and sent[0][2] == "activity_review" and "rodaje suave a 5:00/km" in sent[0][5]
 

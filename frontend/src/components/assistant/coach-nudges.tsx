@@ -15,10 +15,12 @@ import {
   useAiProviders,
   useCheckin,
   useDecideProposal,
+  useMorningCheck,
   useProposals,
 } from "@/hooks/use-api";
 import { ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { shownProposalIds } from "@/lib/morning-check";
 import type { PlanProposal } from "@/types/api";
 
 /** Hoy: revisión semanal pendiente y propuestas del entrenador sin responder. */
@@ -27,7 +29,9 @@ export function CoachNudges() {
   const hasAi = ai?.providers.some((p) => p.configured && p.enabled);
   const { data: checkin } = useCheckin();
   const { data: proposals } = useProposals();
+  const { data: morning } = useMorningCheck();
   if (!hasAi) return null;
+  const inMorningCard = shownProposalIds(morning); // ya se responden en la tarjeta del chequeo
   const items = [];
   if (checkin?.status === "pending")
     items.push(
@@ -52,7 +56,9 @@ export function CoachNudges() {
         />
       </Link>,
     );
-  for (const p of proposals ?? [])
+  for (const p of (proposals ?? []).filter(
+    (x) => !inMorningCard.includes(x.id),
+  ))
     items.push(
       <Link
         key={`p${p.id}`}

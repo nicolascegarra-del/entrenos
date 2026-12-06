@@ -129,6 +129,7 @@ import type {
   CoachMemory,
   CoachSettings,
   PlanProposal,
+  MorningCheck,
   WeeklyCheckin,
   MetricDefinition,
   PlannedSession,
@@ -1761,7 +1762,33 @@ export function useDecideProposal() {
         { method: "POST" },
       ),
     onSuccess: () => {
-      for (const key of ["coach-proposals", "plans", "plan"])
+      for (const key of ["coach-proposals", "coach-morning", "plans", "plan"])
+        queryClient.invalidateQueries({ queryKey: [key] });
+    },
+  });
+}
+
+/** Chequeo de la mañana de hoy (decisión del entrenador y su propuesta). */
+export function useMorningCheck() {
+  const on = useModuleOn("ia");
+  return useQuery({
+    queryKey: ["coach-morning"],
+    enabled: on,
+    queryFn: () => apiFetch<MorningCheck>("/api/v1/coach/morning-check"),
+  });
+}
+
+/** Aceptar (aplica el cambio) o mantener (rechaza la propuesta) en el chequeo de la mañana. */
+export function useDecideMorning() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (action: "accept" | "keep") =>
+      apiFetch<MorningCheck>(`/api/v1/coach/morning-check/${action}`, {
+        method: "POST",
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["coach-morning"], data);
+      for (const key of ["coach-proposals", "plans", "plan", "summary"])
         queryClient.invalidateQueries({ queryKey: [key] });
     },
   });

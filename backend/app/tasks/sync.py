@@ -7,6 +7,7 @@ from sqlmodel import Session, select
 from app.core.config import get_settings
 from app.core.db import engine
 from app.models import SyncRun, SyncStatus, User, UserStatus
+from app.services import morning_check
 from app.services.achievements import evaluate as evaluate_achievements
 from app.services.activity_review import queue_reviews
 from app.services.coach_briefing import invalidate as invalidate_briefing
@@ -78,6 +79,8 @@ def sync_user(user_id: int, days: int = 7, max_new: int | None = 50) -> str:
                     invalidate_briefing(user_id)  # el diagnóstico del entrenador, con lo nuevo (nunca falla)
                     # Análisis de la IA de cada entreno nuevo (si el usuario lo tiene activado).
                     _safe(queue_reviews, session, user_id, run.started_at)
+                # Chequeo de la mañana tras la primera sincronización del día (si toca; nunca falla).
+                morning_check.enqueue_after_sync(session, user_id)
             else:
                 _safe(sync_failed, session, user_id, False)
             return run.status

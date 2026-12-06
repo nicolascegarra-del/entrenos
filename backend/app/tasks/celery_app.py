@@ -52,6 +52,8 @@ celery_app.conf.update(
         "coros-official-sync": {"task": "coros.official_sync_all", "schedule": 15 * 60},
         # Revisión semanal con el entrenador IA (el domingo desde las 18:00 locales).
         "coach-weekly": {"task": "coach.weekly_tick", "schedule": 3600},
+        # Chequeo de la mañana: tras la primera sincronización del día o, si no hay, a las 9:00 locales.
+        "coach-morning": {"task": "coach.morning_tick", "schedule": 15 * 60},
         # Anillo Oura: últimos 3 días (los webhooks traen el resto al momento) y suscripciones a webhooks.
         "oura-sync": {"task": "oura.sync_recent", "schedule": 15 * 60},
         "oura-subscriptions": {"task": "oura.ensure_subscriptions", "schedule": 24 * 3600},
