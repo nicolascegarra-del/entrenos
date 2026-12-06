@@ -10,7 +10,7 @@ Tramo de la semana y logros de tramos.
 
 import hashlib
 import logging
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import func
 from sqlmodel import Session, col, select
@@ -35,7 +35,8 @@ def monday_of(day: date) -> date:
 
 
 def _week_start(day: date) -> datetime:
-    return datetime(day.year, day.month, day.day, tzinfo=UTC)
+    """Medianoche de Madrid del día `day`, en UTC."""
+    return datetime.combine(day, time(), social.TZ).astimezone(UTC)
 
 
 def _home_points(session: Session, user_id: int, before: datetime) -> list[tuple[float, float]]:

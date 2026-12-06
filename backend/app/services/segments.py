@@ -453,15 +453,17 @@ def _friends(session: Session, viewer_id: int) -> dict[int, SocialProfile]:
 
 
 def _since(period: str, now: datetime | None = None) -> datetime | None:
-    now = now or datetime.now(UTC)
+    """Inicio del año, mes o semana en curso (medianoche de Madrid, no UTC), en UTC; None si es «Todos»."""
+    local = (now or datetime.now(UTC)).astimezone(social.TZ)
     if period == "year":
-        return now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
-    if period == "month":
-        return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    if period == "week":
-        monday = now - timedelta(days=now.weekday())
-        return monday.replace(hour=0, minute=0, second=0, microsecond=0)
-    return None
+        start = local.replace(month=1, day=1)
+    elif period == "month":
+        start = local.replace(day=1)
+    elif period == "week":
+        start = local - timedelta(days=local.weekday())
+    else:
+        return None
+    return start.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
 
 
 def _visibility(viewer_id: int, scope: str = "all") -> Any:

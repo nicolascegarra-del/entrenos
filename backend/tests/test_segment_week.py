@@ -1,6 +1,6 @@
 """Leyenda local, clasificación semanal, tramo de la semana y logros de tramos."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlmodel import select
@@ -13,6 +13,12 @@ from tests.test_segments import _sin_cola, run  # noqa: F401
 
 MONDAY = segment_week.monday_of(today_local())
 BEFORE = datetime(MONDAY.year, MONDAY.month, MONDAY.day, 8, tzinfo=UTC) - timedelta(days=3)  # semana pasada
+
+
+def this_week(minutes_ago: float = 30) -> datetime:
+    """Hace `minutes_ago` minutos, pero nunca antes del lunes a medianoche (Madrid): así no cae en la semana pasada."""
+    monday = segment_week._week_start(segment_week.monday_of(today_local()))
+    return max(datetime.now(UTC) - timedelta(minutes=minutes_ago), monday + timedelta(seconds=1))
 
 
 def at(hours_ago: float) -> datetime:
@@ -85,7 +91,7 @@ def test_clasificacion_semanal_cuando_pasada_de_la_semana_pasada_entonces_no_cue
     seg = segment_at(session, yo, BEFORE)
     res = client.get(f"/api/v1/segments/{seg.id}/leaderboard?period=week", headers=auth(yo)).json()
     assert res["period"] == "week" and res["total"] == 0
-    segments.match_activity(session, run(session, yo, [0, 3000], start=datetime.now(UTC) - timedelta(minutes=30)),
+    segments.match_activity(session, run(session, yo, [0, 3000], start=this_week()),
                             [seg])  # fmt: skip
     res = client.get(f"/api/v1/segments/{seg.id}/leaderboard?period=week", headers=auth(yo)).json()
     assert res["total"] == 1
@@ -115,13 +121,25 @@ def test_tramo_de_la_semana_cuando_no_entrena_con_gps_entonces_null(session, cli
 
 def test_cierre_de_semana_cuando_lo_ha_recorrido_entonces_resumen_con_puesto(session, yo, pushes):  # noqa: F811
     seg = segment_at(session, yo, BEFORE)
-    segments.match_activity(session, run(session, yo, [0, 3000], start=datetime.now(UTC) - timedelta(minutes=30)),
+    segments.match_activity(session, run(session, yo, [0, 3000], start=this_week()),
                             [seg])  # fmt: skip
     pushes.clear()
     assert segment_week.close_week(session) == 1
     assert pushes[0]["user_id"] == yo.id and "1º de 1" in pushes[0]["body"]
     assert segment_week.close_week(session) == 1  # se reintenta sin duplicar el aviso
     assert len(pushes) == 1
+
+
+def test_periodos_cuando_es_lunes_de_madrugada_entonces_empiezan_a_medianoche_de_madrid():
+    # Domingo 23:30 UTC = lunes 00:30 en Madrid: la semana ya es la nueva.
+    now = datetime(2026, 12, 6, 23, 30, tzinfo=UTC)
+    assert segments._since("week", now) == datetime(2026, 12, 6, 23, 0, tzinfo=UTC)
+    first = datetime(2026, 11, 30, 23, tzinfo=UTC)  # 1 de diciembre a medianoche en Madrid
+    assert segments._since("month", first + timedelta(minutes=30)) == first
+    new_year = datetime(2026, 12, 31, 23, tzinfo=UTC)
+    assert segments._since("year", new_year + timedelta(minutes=30)) == new_year
+    assert segments._since("all", now) is None
+    assert segment_week._week_start(date(2026, 12, 7)) == datetime(2026, 12, 6, 23, 0, tzinfo=UTC)
 
 
 # ─── Logros ──────────────────────────────────────────────────────────────────

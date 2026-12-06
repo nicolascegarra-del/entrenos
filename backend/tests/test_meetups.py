@@ -1,13 +1,13 @@
 """Quedadas (visibilidad, plazas, enlazar actividades, avisos) y retos de grupo (progreso, hitos y cierre)."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 import pytest
 from sqlmodel import select
 
 from app.models import Achievement, GroupChallenge, MeetupAttendee
 from app.services import group_challenges, meetups, modules, segments
-from app.services.social import today_local
+from app.services.social import TZ, today_local
 from tests.social_fixtures import add_activity, auth, befriend, make_user, pushes  # noqa: F401
 from tests.test_segments import _sin_cola, run  # noqa: F401
 
@@ -177,7 +177,9 @@ def test_grupo_cuando_se_unen_y_suman_entonces_progreso_hitos_y_logro(session, c
     assert {p["user_id"] for p in pushes} == {b.id, c.id}
     client.post(f"{GROUP}/{ch['id']}/join", headers=auth(b))
     client.post(f"{GROUP}/{ch['id']}/decline", headers=auth(c))
-    now = datetime.now(UTC) - timedelta(minutes=5)
+    # Nunca antes de hoy a medianoche (Madrid), que es cuando empieza el reto.
+    midnight = datetime.combine(today_local(), time(), TZ).astimezone(UTC)
+    now = max(datetime.now(UTC) - timedelta(minutes=5), midnight + timedelta(seconds=1))
     add_activity(session, a, start=now, distance_m=6000, visibility="followers")
     add_activity(session, b, start=now, distance_m=5000, visibility="followers")
     add_activity(session, b, start=now, distance_m=9000, visibility="private")  # «Solo yo»: no cuenta
