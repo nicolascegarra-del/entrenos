@@ -45,6 +45,8 @@ def test_barreras_cuando_tirada_larga_mas_del_35_entonces_aviso():
     new = [_item(MONDAY + timedelta(days=6), "long", 16, new=True)]
     existing = [_item(MONDAY + timedelta(days=d), km=4) for d in (1, 3)]
     assert any("tirada larga" in w for w in guard.check(new, existing, guard.Context(today=MONDAY)))
+    already = [_item(MONDAY + timedelta(days=6), "long", 16)]  # ya aceptada: añadir rodajes no avisa
+    assert not guard.check([_item(MONDAY + timedelta(days=1), km=4, new=True)], already, guard.Context(today=MONDAY))
 
 
 def test_barreras_cuando_rojo_acwr_dia_libre_o_lesion_entonces_avisos():

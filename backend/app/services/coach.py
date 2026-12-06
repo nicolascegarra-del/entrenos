@@ -735,7 +735,7 @@ def tool_terminar_entrevista(session: Session, user_id: int, args: dict) -> tupl
 def _batch_effect(batch: str, rows: list[PlanProposal], reason: str, warnings: list[str]) -> dict:
     news = [r for r in rows if r.action == "create"]
     gone = [r for r in rows if r.action == "delete"]
-    head = f"{len(news)} sesión{'es' if len(news) != 1 else ''} nueva{'s' if len(news) != 1 else ''}"
+    head = "1 sesión nueva" if len(news) == 1 else f"{len(news)} sesiones nuevas"
     return {"tipo": "propuesta_lote", "lote": batch, "motivo": reason, "avisos": warnings,
             "resumen": head + (f" y quitar {len(gone)}" if gone else ""),
             "propuestas": [{"id": r.id, "accion": r.action, "dia": r.change.get("day"),

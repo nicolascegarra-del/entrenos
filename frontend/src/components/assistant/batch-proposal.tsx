@@ -180,7 +180,7 @@ export function BatchProposal({
                 )}
                 aria-hidden
               />
-              <span className="w-16 shrink-0 text-muted-foreground tabular-nums">
+              <span className="w-20 shrink-0 whitespace-nowrap text-muted-foreground tabular-nums">
                 {shortDay(i.dia)}
               </span>
               <span

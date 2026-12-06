@@ -71,8 +71,7 @@ export function CoachNudges() {
         card
         batch={batch}
         summary={[
-          news &&
-            `${news} sesión${news === 1 ? "" : "es"} nueva${news === 1 ? "" : "s"}`,
+          news && (news === 1 ? "1 sesión nueva" : `${news} sesiones nuevas`),
           gone && `quitar ${gone}`,
         ]
           .filter(Boolean)

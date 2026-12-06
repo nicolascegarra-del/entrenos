@@ -89,7 +89,7 @@ def check(new: list[Item], existing: list[Item], ctx: Context) -> list[str]:
         if len(quality) > MAX_QUALITY:
             warnings.append(f"La semana del {_ddmm(monday)} tendría {len(quality)} sesiones de calidad además de la "
                             "tirada larga: como mucho 2 (80/20).")  # fmt: skip
-        longs = [i for i in week if i.kind == "long" and i.sport == "running"]
+        longs = [i for i in week if i.kind == "long" and i.sport == "running" and i.new]  # solo la que se propone
         if longs and km >= 20 and max(i.km for i in longs) > km * MAX_LONG_SHARE:
             share = round(max(i.km for i in longs) / km * 100)
             warnings.append(f"La tirada larga de la semana del {_ddmm(monday)} sería el {share} % del volumen: "
