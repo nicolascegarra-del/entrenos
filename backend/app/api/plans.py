@@ -40,6 +40,8 @@ def _to_out(session: Session, planned: PlannedSession) -> SessionOut:
         compliance_score=planned.compliance_score,
         plan_id=planned.plan_id,
         session_kind=planned.session_kind,
+        source=planned.source,
+        template_key=planned.template_key,
         test_protocol=planned.test_protocol,
         garmin_status=planned.garmin_status,
         garmin_error=planned.garmin_error,

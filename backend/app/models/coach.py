@@ -55,13 +55,17 @@ class WeeklyCheckin(SQLModel, table=True):
 
 
 class PlanProposal(SQLModel, table=True):
-    """Cambio de una sesión del plan propuesto por la IA; solo se aplica si la persona lo acepta."""
+    """Sesión nueva, cambio o borrado propuesto por la IA; solo se aplica si la persona lo acepta."""
 
     __tablename__ = "plan_proposal"
 
     id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="user.id", index=True, ondelete="CASCADE")
-    planned_session_id: int = Field(foreign_key="planned_session.id", index=True, ondelete="CASCADE")
+    # Sesión afectada (update/delete) o creada al aceptar (create); None si aún no existe o se borró.
+    planned_session_id: int | None = Field(default=None, foreign_key="planned_session.id", index=True,
+                                           ondelete="SET NULL")  # fmt: skip
+    action: str = Field(default="update", max_length=8, sa_column_kwargs={"server_default": "update"})
+    batch_id: str | None = Field(default=None, max_length=16, index=True)  # agrupa una semana o un bloque
     change: dict = jsonb_field()  # {"day": "2026-10-30", "title": "…", "notes": "…", "blocks": [...]}
     reason: str = Field(max_length=500)
     status: str = Field(default="pending", max_length=16)  # pending | accepted | rejected | expired

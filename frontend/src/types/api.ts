@@ -114,6 +114,10 @@ export interface PlannedSession extends PlannedSessionInput {
   /** Sesión generada por un plan de entrenamiento automático. */
   plan_id?: number | null;
   session_kind?: SessionKind | null;
+  /** "coach": la propuso el entrenador IA y la aceptaste. */
+  source?: "" | "coach";
+  /** Plantilla de la biblioteca de sesiones («plantilla:variante»). */
+  template_key?: string | null;
   /** Envío a Garmin Connect: "" (no enviada), sent o error. */
   garmin_status?: "" | "sent" | "error";
   garmin_error?: string;
@@ -1418,6 +1422,21 @@ export type CoachEffect =
       resumen: string;
       motivo: string;
     }
+  /** Varias sesiones nuevas (y las que se quitan) propuestas a la vez. */
+  | {
+      tipo: "propuesta_lote";
+      lote: string;
+      resumen: string;
+      motivo: string;
+      avisos: string[];
+      propuestas: {
+        id: number;
+        accion: "create" | "delete";
+        dia: string;
+        titulo: string;
+        resumen: string;
+      }[];
+    }
   | { tipo: "perfil"; cambios: Record<string, string> }
   | { tipo: "umbrales"; id: number; cambios: Record<string, string> }
   | { tipo: "entrevista"; accion: "terminada" }
@@ -1459,7 +1478,11 @@ export interface WeeklyCheckin {
 
 export interface PlanProposal {
   id: number;
-  planned_session_id: number;
+  /** Sesión afectada; en las de crear, null hasta que se acepta. */
+  planned_session_id: number | null;
+  action: "create" | "update" | "delete";
+  /** Lote (semana o bloque) al que pertenece. */
+  batch_id: string | null;
   session_title: string | null;
   session_day: string | null;
   summary: string;

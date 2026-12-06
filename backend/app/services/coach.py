@@ -226,9 +226,14 @@ def propose(session: Session, user_id: int, args: dict, today: date | None = Non
 
 def describe(proposal: PlanProposal, planned: PlannedSession | None) -> str:
     """Resumen corto de una propuesta («Series 6×1000: del jue 30/10 al vie 31/10»)."""
-    title = planned.title if planned else "Sesión"
-    parts = []
     c = proposal.change
+    if proposal.action == "create":
+        return f"{c.get('title', 'Sesión')} el {date.fromisoformat(c['day']).strftime('%d/%m')}"
+    title = planned.title if planned else c.get("title", "Sesión")
+    if proposal.action == "delete":
+        day = planned.day if planned else (date.fromisoformat(c["day"]) if c.get("day") else None)
+        return f"Quitar «{title}»" + (f" del {day.strftime('%d/%m')}" if day else "")
+    parts = []
     if c.get("day") and planned:
         parts.append(f"del {planned.day.strftime('%d/%m')} al {date.fromisoformat(c['day']).strftime('%d/%m')}")
     if c.get("title"):
@@ -240,34 +245,72 @@ def describe(proposal: PlanProposal, planned: PlannedSession | None) -> str:
     return f"{title}: {', '.join(parts)}"
 
 
-def decide(session: Session, user_id: int, proposal_id: int, accept: bool) -> PlanProposal:
-    """Acepta (aplica a la sesión y la reenvía al reloj si toca) o rechaza una propuesta."""
+def _apply(session: Session, user_id: int, row: PlanProposal, today: date) -> PlannedSession | None:
+    """Aplica una propuesta aceptada: crea, cambia o borra la sesión. Devuelve la sesión afectada."""
+    from app.api.workouts import queue_delete
     from app.models import PlannedBlock
     from app.services.plan_service import refresh_match
 
+    c = row.change
+    planned = session.get(PlannedSession, row.planned_session_id) if row.planned_session_id else None
+    if row.action == "create":
+        day = date.fromisoformat(c["day"])
+        if day < today:
+            raise CoachError("Esa propuesta es de un día que ya ha pasado.")
+        planned = PlannedSession(user_id=user_id, day=day, sport=c.get("sport", "running"), title=c["title"],
+                                 notes=c.get("notes", ""), session_kind=(c.get("kind") or None) and c["kind"][:16],
+                                 source="coach", template_key=c.get("template"))  # fmt: skip
+        session.add(planned)
+        session.flush()
+        for position, b in enumerate(c.get("blocks") or []):
+            session.add(PlannedBlock(session_id=planned.id, position=position, **b))
+        session.flush()
+        row.planned_session_id = planned.id
+        refresh_match(session, planned)
+        return planned
+    if planned is None:
+        raise CoachError("La sesión de esta propuesta ya no existe.")
+    if row.action == "delete":
+        if planned.activity_id is not None:
+            raise CoachError("Esa sesión ya está hecha: no se puede quitar.")
+        for other in session.exec(select(PlanProposal).where(
+            PlanProposal.planned_session_id == planned.id, PlanProposal.id != row.id, PlanProposal.status == "pending"
+        )).all():  # fmt: skip
+            other.status, other.decided_at = "expired", datetime.now(UTC)
+            session.add(other)
+        row.change = {**c, "title": planned.title, "day": planned.day.isoformat()}
+        queue_delete(user_id, planned.garmin_workout_id)
+        session.delete(planned)
+        session.flush()
+        return None
+    if c.get("day"):
+        planned.day = date.fromisoformat(c["day"])
+    if c.get("title"):
+        planned.title = c["title"]
+    if c.get("notes"):
+        planned.notes = c["notes"]
+    if c.get("blocks") is not None:
+        for b in session.exec(select(PlannedBlock).where(PlannedBlock.session_id == planned.id)).all():
+            session.delete(b)
+        session.flush()
+        for position, b in enumerate(c["blocks"]):
+            session.add(PlannedBlock(session_id=planned.id, position=position, **b))
+    session.add(planned)
+    session.flush()
+    refresh_match(session, planned)
+    return planned
+
+
+def decide(session: Session, user_id: int, proposal_id: int, accept: bool, today: date | None = None,
+           send: bool = True) -> PlanProposal:  # fmt: skip
+    """Acepta (aplica a la sesión y la reenvía al reloj si toca) o rechaza una propuesta."""
+    today = today or date.today()
     row = session.get(PlanProposal, proposal_id)
     if row is None or row.user_id != user_id:
         raise CoachError("Propuesta no encontrada.")
     if row.status != "pending":
         raise CoachError("Esta propuesta ya no está pendiente.")
-    planned = session.get(PlannedSession, row.planned_session_id)
-    if accept and planned is not None:
-        c = row.change
-        if c.get("day"):
-            planned.day = date.fromisoformat(c["day"])
-        if c.get("title"):
-            planned.title = c["title"]
-        if c.get("notes"):
-            planned.notes = c["notes"]
-        if c.get("blocks") is not None:
-            for b in session.exec(select(PlannedBlock).where(PlannedBlock.session_id == planned.id)).all():
-                session.delete(b)
-            session.flush()
-            for position, b in enumerate(c["blocks"]):
-                session.add(PlannedBlock(session_id=planned.id, position=position, **b))
-        session.add(planned)
-        session.flush()
-        refresh_match(session, planned)
+    planned = _apply(session, user_id, row, today) if accept else None
     row.status = "accepted" if accept else "rejected"
     row.decided_at = datetime.now(UTC)
     session.add(row)
@@ -277,11 +320,183 @@ def decide(session: Session, user_id: int, proposal_id: int, accept: bool) -> Pl
 
         # El diario guarda lo aceptado para seguir si se cumple (se deduce de la sesión del plan).
         coach_log.add(session, user_id, "prescripcion", f"{describe(row, planned)}. {row.reason}",
-                      row.planned_session_id)  # fmt: skip
-    if accept:
+                      planned.id if planned else None)  # fmt: skip
+    if accept and send:
         from app.api.workouts import queue_send
 
         queue_send(session, user_id)  # si envía solo al reloj, se actualiza allí
+    return row
+
+
+def decide_batch(session: Session, user_id: int, batch_id: str, accept: bool, today: date | None = None
+                 ) -> list[PlanProposal]:  # fmt: skip
+    """Acepta o rechaza todas las propuestas pendientes de un lote (primero los borrados)."""
+    rows = session.exec(select(PlanProposal).where(
+        PlanProposal.user_id == user_id, PlanProposal.batch_id == batch_id, PlanProposal.status == "pending"
+    )).all()  # fmt: skip
+    if not rows:
+        raise CoachError("Propuesta no encontrada.")
+    done = []
+    for r in sorted(rows, key=lambda r: (r.action != "delete", r.id)):
+        try:
+            done.append(decide(session, user_id, r.id, accept, today, send=False))
+        except CoachError:  # p. ej. una sesión que ya se hizo o un día que ya pasó: esa se da por caducada
+            session.rollback()
+            r = session.get(PlanProposal, r.id)
+            r.status, r.decided_at = "expired", datetime.now(UTC)
+            session.add(r)
+            session.commit()
+            done.append(r)
+    if accept:
+        from app.api.workouts import queue_send
+
+        queue_send(session, user_id)
+    return done
+
+
+# ─── Propuestas de sesiones nuevas y borrados (en lote) ──────────────────────
+
+SPORT_OF = {"running": "running", "cycling": "cycling", "strength": "strength_training"}
+MAX_AHEAD_DAYS = 56
+
+
+class GuardWarnings(CoachError):
+    """La propuesta no pasa las barreras de seguridad (subida de carga, días duros seguidos…)."""
+
+    def __init__(self, warnings: list[str]) -> None:
+        super().__init__("; ".join(warnings))
+        self.warnings = warnings
+
+
+def _block_dict(b) -> dict:  # noqa: ANN001 - workout_library.Block
+    from app.schemas.plan import BlockIn
+
+    target = b.target()
+    raw = {"kind": b.kind, "repeat": b.repeat, "duration_s": b.duration_s, "distance_m": b.distance_m,
+           "target_metric": target[0] if target else None, "target_min": target[1][0] if target else None,
+           "target_max": target[1][1] if target else None, "recovery_duration_s": b.recovery_duration_s,
+           "recovery_distance_m": b.recovery_distance_m}  # fmt: skip
+    return BlockIn.model_validate(raw).model_dump()
+
+
+def _new_session(item: dict, athlete, today: date) -> tuple[dict, "object"]:  # noqa: ANN001
+    """Una sesión pedida por la IA → (cambio a guardar, elemento para las barreras)."""
+    from pydantic import ValidationError
+
+    from app.schemas.plan import BlockIn
+    from app.services import plan_guard
+    from app.services import workout_library as lib
+
+    try:
+        day = date.fromisoformat(str(item.get("dia")))
+    except ValueError as exc:
+        raise CoachError("Cada sesión necesita «dia» con formato AAAA-MM-DD.") from exc
+    if day < today or day > today + timedelta(days=MAX_AHEAD_DAYS):
+        raise CoachError("Solo se pueden proponer sesiones desde hoy hasta dentro de 8 semanas.")
+    title = str(item.get("titulo") or "").strip()[:255]
+    notes = str(item.get("notas") or "").strip()[:2000]
+    if item.get("clave"):
+        key = str(item["clave"])
+        t = lib.BY_KEY.get(key.partition(":")[0])
+        if t is None:
+            raise CoachError(f"No existe la plantilla {key}: búscala con biblioteca_sesiones.")
+        try:
+            p = lib.by_key(key, athlete, lib.budget_for(t.sport, t.kind, athlete, item))
+        except KeyError as exc:
+            raise CoachError(f"No existe la variante {key}.") from exc
+        change = {"day": day.isoformat(), "sport": SPORT_OF[t.sport], "kind": t.kind, "template": p.key,
+                  "title": title or p.title, "notes": "\n".join(x for x in (notes, p.notes) if x),
+                  "blocks": [_block_dict(b) for b in p.blocks], "km": p.km, "minutes": p.minutes}  # fmt: skip
+        item_ = plan_guard.Item(day=day, sport=t.sport, kind=t.kind, km=p.km or 0, stress=t.stress, new=True,
+                                avoid=t.avoid, title=change["title"])  # fmt: skip
+        return change, item_
+    sport = str(item.get("deporte") or "running")
+    if sport not in SPORT_OF or not title:
+        raise CoachError("Sin «clave» de plantilla, indica «deporte» (running, cycling o strength) y «titulo».")
+    try:
+        blocks = [BlockIn.model_validate(b).model_dump() for b in item.get("bloques") or []][:30]
+    except (ValidationError, TypeError) as exc:
+        raise CoachError(f"Bloques no válidos: {exc}"[:300]) from exc
+    kind = str(item.get("tipo") or "easy")[:16]
+    km = sum(((b["distance_m"] or 0) / 1000 or (b["duration_s"] or 0) / plan_guard.EASY_PACE_S_KM) * b["repeat"]
+             for b in blocks) if sport == "running" else 0.0  # fmt: skip
+    change = {"day": day.isoformat(), "sport": SPORT_OF[sport], "kind": kind, "title": title, "notes": notes,
+              "blocks": blocks, "km": round(km, 1) or None}  # fmt: skip
+    item_ = plan_guard.Item(day=day, sport=sport, kind=kind, km=km, stress=plan_guard.KIND_STRESS.get(kind, 2),
+                            new=True, title=title)  # fmt: skip
+    return change, item_
+
+
+def propose_sessions(session: Session, user_id: int, items: list[dict], reason: str, replace: bool = False,
+                     accept_warnings: bool = False, max_items: int = 7,
+                     today: date | None = None) -> tuple[str, list[PlanProposal], list[str]]:  # fmt: skip
+    """
+    Propone sesiones nuevas (y, con `replace`, quitar las aún no hechas de esos días) como un lote.
+
+    Raises:
+        GuardWarnings: no pasa las barreras y no se pidió asumir los avisos.
+        CoachError: datos no válidos.
+    """
+    import uuid
+
+    from app.services import plan_guard
+    from app.services import workout_library as lib
+
+    today = today or date.today()
+    reason = " ".join(str(reason or "").split())[:500]
+    if not reason:
+        raise CoachError("Explica el motivo (motivo).")
+    if not items or len(items) > max_items:
+        raise CoachError(f"Propón entre 1 y {max_items} sesiones.")
+    athlete = lib.athlete_for(session, user_id, today)
+    pairs = [_new_session(i, athlete, today) for i in items]
+    first, last = min(p[1].day for p in pairs), max(p[1].day for p in pairs)
+    if (last - first).days > 27:
+        raise CoachError("Un lote abarca como mucho 4 semanas.")
+    replaced: list[PlannedSession] = []
+    if replace:
+        replaced = list(session.exec(select(PlannedSession).where(
+            PlannedSession.user_id == user_id, PlannedSession.day >= max(first, today), PlannedSession.day <= last,
+            col(PlannedSession.activity_id).is_(None),
+        )).all())  # fmt: skip
+    warnings = plan_guard.check_for_user(session, user_id, [p[1] for p in pairs], {r.id for r in replaced}, today)
+    if warnings and not accept_warnings:
+        raise GuardWarnings(warnings)
+    batch = uuid.uuid4().hex[:12]
+    rows = [PlanProposal(user_id=user_id, planned_session_id=r.id, action="delete", batch_id=batch,
+                         change={"day": r.day.isoformat(), "title": r.title}, reason=reason)
+            for r in replaced]  # fmt: skip
+    rows += [PlanProposal(user_id=user_id, action="create", batch_id=batch,
+                          change={**change, **({"avisos": warnings} if warnings else {})}, reason=reason)
+             for change, _ in sorted(pairs, key=lambda p: p[1].day)]  # fmt: skip
+    for r in rows:
+        session.add(r)
+    session.commit()
+    for r in rows:
+        session.refresh(r)
+    return batch, rows, warnings
+
+
+def propose_delete(session: Session, user_id: int, args: dict, today: date | None = None) -> PlanProposal:
+    today = today or date.today()
+    planned = session.get(PlannedSession, args.get("sesion_id"))
+    if planned is None or planned.user_id != user_id:
+        raise CoachError("No existe esa sesión del plan.")
+    if planned.day < today or planned.activity_id is not None:
+        raise CoachError("Solo se pueden quitar sesiones de hoy en adelante que aún no estén hechas.")
+    reason = " ".join(str(args.get("motivo") or "").split())[:500]
+    if not reason:
+        raise CoachError("Explica el motivo (motivo).")
+    for old in session.exec(
+        select(PlanProposal).where(PlanProposal.planned_session_id == planned.id, PlanProposal.status == "pending")
+    ).all():
+        old.status, old.decided_at = "expired", datetime.now(UTC)
+        session.add(old)
+    row = PlanProposal(user_id=user_id, planned_session_id=planned.id, action="delete",
+                       change={"day": planned.day.isoformat(), "title": planned.title}, reason=reason)  # fmt: skip
+    session.add(row)
+    session.commit()
+    session.refresh(row)
     return row
 
 
@@ -513,6 +728,65 @@ def tool_terminar_entrevista(session: Session, user_id: int, args: dict) -> tupl
     session.add(row)
     session.commit()
     return "Entrevista terminada", {"ok": True, "efecto": {"tipo": "entrevista", "accion": "terminada"}}
+
+
+def _batch_effect(batch: str, rows: list[PlanProposal], reason: str, warnings: list[str]) -> dict:
+    news = [r for r in rows if r.action == "create"]
+    gone = [r for r in rows if r.action == "delete"]
+    head = f"{len(news)} sesión{'es' if len(news) != 1 else ''} nueva{'s' if len(news) != 1 else ''}"
+    return {"tipo": "propuesta_lote", "lote": batch, "motivo": reason, "avisos": warnings,
+            "resumen": head + (f" y quitar {len(gone)}" if gone else ""),
+            "propuestas": [{"id": r.id, "accion": r.action, "dia": r.change.get("day"),
+                            "titulo": r.change.get("title"), "resumen": describe(r, None)} for r in rows]}  # fmt: skip
+
+
+def _tool_batch(session: Session, user_id: int, args: dict, replace: bool, max_items: int) -> tuple[str, dict]:
+    from app.services.ai_tools import ToolError
+
+    items = args.get("sesiones")
+    if not isinstance(items, list):
+        raise ToolError("«sesiones» debe ser una lista.")
+    try:
+        batch, rows, warnings = propose_sessions(session, user_id, items, args.get("motivo", ""), replace,
+                                                 bool(args.get("asumir_avisos")), max_items)  # fmt: skip
+    except GuardWarnings as exc:
+        return "Propuesta con avisos", {
+            "ok": False, "avisos": exc.warnings,
+            "nota": "No se ha propuesto nada. Ajusta las sesiones para cumplir las reglas; solo si hay un motivo de "
+                    "peso (p. ej. lo pide la persona sabiendo el riesgo) repítela con asumir_avisos=true y "
+                    "explícaselo.",
+        }  # fmt: skip
+    except CoachError as exc:
+        raise ToolError(str(exc)) from exc
+    effect = _batch_effect(batch, rows, rows[0].reason, warnings)
+    return f"Propuesta: {effect['resumen']}", {
+        "ok": True, "efecto": effect,
+        "nota": "La persona verá las sesiones con «Aceptar todo» o una a una. No digas que ya están en su plan.",
+    }  # fmt: skip
+
+
+def tool_proponer_sesiones(session: Session, user_id: int, args: dict) -> tuple[str, dict]:
+    return _tool_batch(session, user_id, args, replace=False, max_items=7)
+
+
+def tool_proponer_microciclo(session: Session, user_id: int, args: dict) -> tuple[str, dict]:
+    return _tool_batch(session, user_id, args, replace=bool(args.get("sustituir", True)), max_items=28)
+
+
+def tool_proponer_borrar(session: Session, user_id: int, args: dict) -> tuple[str, dict]:
+    from app.services.ai_tools import ToolError
+
+    try:
+        p = propose_delete(session, user_id, args)
+    except CoachError as exc:
+        raise ToolError(str(exc)) from exc
+    summary = describe(p, session.get(PlannedSession, p.planned_session_id))
+    return f"Propuesta: {summary[:60]}", {
+        "ok": True,
+        "nota": "La persona verá la propuesta con botones para aceptarla o rechazarla. No digas que ya está hecho.",
+        "efecto": {"tipo": "propuesta", "id": p.id, "sesion_id": p.planned_session_id, "resumen": summary,
+                   "motivo": p.reason},
+    }  # fmt: skip
 
 
 def tool_proponer(session: Session, user_id: int, args: dict) -> tuple[str, dict]:

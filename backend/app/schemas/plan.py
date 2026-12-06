@@ -64,6 +64,8 @@ class SessionOut(BaseModel):
     compliance_score: float | None
     plan_id: int | None = None  # generada por un plan de entrenamiento
     session_kind: str | None = None  # easy | long | threshold | intervals | race_pace | race | test
+    source: str = ""  # "" | coach (la propuso el entrenador IA y la aceptaste)
+    template_key: str | None = None
     test_protocol: str | None = None
     garmin_status: str = ""  # "" | sent | error
     garmin_error: str = ""

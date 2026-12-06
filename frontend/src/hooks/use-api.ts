@@ -1767,6 +1767,22 @@ export function useDecideProposal() {
   });
 }
 
+/** Aceptar o rechazar de una vez todas las propuestas pendientes de un lote. */
+export function useDecideBatch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { batch: string; accept: boolean }) =>
+      apiFetch<PlanProposal[]>(
+        `/api/v1/coach/proposals/batch/${encodeURIComponent(v.batch)}/${v.accept ? "accept" : "reject"}`,
+        { method: "POST" },
+      ),
+    onSuccess: () => {
+      for (const key of ["coach-proposals", "plans", "plan"])
+        queryClient.invalidateQueries({ queryKey: [key] });
+    },
+  });
+}
+
 // ─── Rutas planificadas ──────────────────────────────────────────────────────
 
 export interface RoutePointsInput {

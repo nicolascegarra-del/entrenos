@@ -16,9 +16,10 @@ from app.models import (
     TrainingPlanWeek,
     User,
 )
-from app.services import notifications
+from app.services import coach, notifications
 from app.services import plan_generator as gen
 from app.services import progress as prog
+from app.services import workout_library as lib
 from app.services.insights import acwr_series
 from app.services.limits import limits_for
 from app.services.plan_steps import local_day, sport_family
@@ -61,11 +62,16 @@ def _inputs(
     paces = daniels_paces(vdot)
     if not race_pace:
         race_pace = sum(paces["threshold"]) / 2 * 1.05
+    km_week = start_km if start_km is not None else current_km_week(session, user.id, start)
+    memories = coach.memories(session, user.id)
+    likes, dislikes = lib.preference_tags([m.content for m in memories if m.category == "preferencias"])
     return gen.PlanInput(
         race_date=goal_date, distance_m=distance_m, start=start, weekdays=tuple(sorted(set(weekdays))),
-        long_run_weekday=long_day,
-        current_km_week=start_km if start_km is not None else current_km_week(session, user.id, start),
+        long_run_weekday=long_day, current_km_week=km_week,
         paces=paces, race_pace_s_km=race_pace, max_sessions_week=limits_for(session, user).max_sessions_week,
+        level=lib.level_for(km_week, f.vdot_current),
+        injuries=lib.injury_tags([m.content for m in memories if m.category == "lesiones"]),
+        likes=likes, dislikes=dislikes, recent=tuple(lib.used_for(session, user.id, start).items()),
     )  # fmt: skip
 
 
@@ -85,16 +91,22 @@ def preview(session: Session, user: User, goal: RaceGoal, weekdays: list[int], l
 def _save_workouts(session: Session, plan: TrainingPlan, user_id: int, workouts: list[gen.Workout]) -> None:
     for w in workouts:
         planned = PlannedSession(user_id=user_id, day=w.day, sport="running", title=w.title, notes=w.notes,
-                                 plan_id=plan.id, session_kind=w.kind)  # fmt: skip
+                                 plan_id=plan.id, session_kind=w.kind, template_key=w.template)  # fmt: skip
         session.add(planned)
         session.flush()
         for pos, b in enumerate(w.blocks):
-            session.add(PlannedBlock(
-                session_id=planned.id, position=pos, kind=b.kind, repeat=b.repeat, duration_s=b.duration_s,
-                distance_m=b.distance_m, target_metric="pace" if b.pace else None,
-                target_min=b.pace[0] if b.pace else None, target_max=b.pace[1] if b.pace else None,
-                recovery_duration_s=b.recovery_duration_s,
-            ))  # fmt: skip
+            session.add(block_row(planned.id, pos, b))
+
+
+def block_row(session_id: int, position: int, b: gen.Block) -> PlannedBlock:
+    """Bloque de la biblioteca → fila de la BD (con su objetivo: ritmo, potencia, FC o cadencia)."""
+    target = b.target()
+    return PlannedBlock(
+        session_id=session_id, position=position, kind=b.kind, repeat=b.repeat, duration_s=b.duration_s,
+        distance_m=b.distance_m, target_metric=target[0] if target else None,
+        target_min=target[1][0] if target else None, target_max=target[1][1] if target else None,
+        recovery_duration_s=b.recovery_duration_s, recovery_distance_m=b.recovery_distance_m,
+    )  # fmt: skip
 
 
 def active_plan(session: Session, user_id: int) -> TrainingPlan | None:
@@ -192,7 +204,8 @@ def adapt(session: Session, plan: TrainingPlan, today: date | None = None) -> di
                   plan.weekdays, plan.long_run_weekday, monday)  # fmt: skip
     gweek = gen.Week(index=week.index, start=week.start_date, phase=week.phase, target_km=target_km,
                      is_recovery=week.is_recovery or adj.action == "reduce")  # fmt: skip
-    workouts = [w for w in gen.week_workouts(gweek, inp) if w.day >= today]
+    used = dict(inp.recent)
+    workouts = [w for w in gen.week_workouts(gweek, inp, used) if w.day >= today]
     _remove_future_sessions(session, plan, today)  # solo esta semana: se regenera abajo
     _save_workouts(session, plan, plan.user_id, workouts)
     # Las semanas siguientes se regeneran también para que usen los ritmos actuales.
@@ -202,7 +215,7 @@ def adapt(session: Session, plan: TrainingPlan, today: date | None = None) -> di
     for lw in later:
         g = gen.Week(index=lw.index, start=lw.start_date, phase=lw.phase, target_km=lw.target_km,
                      is_recovery=lw.is_recovery)  # fmt: skip
-        _save_workouts(session, plan, plan.user_id, gen.week_workouts(g, inp))
+        _save_workouts(session, plan, plan.user_id, gen.week_workouts(g, inp, used))
     week.target_km = target_km
     week.adjustment = {"action": adj.action, "reason": adj.reason, "at": today.isoformat()}
     plan.last_adapted_at = datetime.now(UTC)

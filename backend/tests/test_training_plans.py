@@ -60,10 +60,12 @@ def test_calidad_como_mucho_2_y_tirada_larga_en_su_dia():
 
 
 def test_ritmos_de_daniels_en_los_bloques():
-    week = next(w for w in gen.generate(_input()) if w.phase == "build")
-    threshold = next(x for x in week.workouts if x.kind == "threshold")
-    interval = next(b for b in threshold.blocks if b.kind == "interval")
+    weeks = gen.generate(_input())
+    crucero = next(x for w in weeks for x in w.workouts if (x.template or "").startswith("umbral_crucero"))
+    interval = next(b for b in crucero.blocks if b.kind == "interval")
     assert interval.pace == PACES["threshold"] and interval.repeat >= 2
+    easy = next(x for w in weeks for x in w.workouts if x.kind == "easy")
+    assert easy.blocks[0].pace[0] >= PACES["easy"][0]  # nunca más rápido que el ritmo suave
 
 
 def test_cuenta_basica_respeta_el_maximo_de_sesiones():

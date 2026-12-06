@@ -9,11 +9,17 @@ Principios (literatura de entrenamiento de fondo):
 - Tirada larga ≈ 25–30 % del volumen semanal, con tope según la distancia objetivo.
 - Ritmos de Daniels a partir del VDOT actual (E, M, T, I) y ritmo de carrera del objetivo.
 - Afinamiento de 1 semana (≤ 10 km) o 2 (media y maratón): −30 % y semana de carrera −50 % (Mujika 2003).
+- Cada sesión sale de la biblioteca (`workout_library`): misma carga y estructura semanal, con variedad.
 """
 
 import math
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+
+from app.services import workout_library as lib
+from app.services.workout_library import Block
+
+__all__ = ["Block"]
 
 MIN_WEEKS, MAX_WEEKS = 4, 24
 RECOVERY_EVERY = 4
@@ -43,16 +49,11 @@ class PlanInput:
     paces: dict[str, tuple[int, int]]  # Daniels (s/km, rápido-lento): easy, marathon, threshold, interval
     race_pace_s_km: float
     max_sessions_week: int | None = None  # cuentas Básicas
-
-
-@dataclass
-class Block:
-    kind: str  # warmup | steady | interval | recovery | cooldown
-    distance_m: float | None = None
-    duration_s: float | None = None
-    repeat: int = 1
-    pace: tuple[float, float] | None = None
-    recovery_duration_s: float | None = None
+    level: int = 2
+    injuries: frozenset[str] = frozenset()
+    likes: frozenset[str] = frozenset()
+    dislikes: frozenset[str] = frozenset()
+    recent: tuple[tuple[str, date], ...] = ()  # (clave de plantilla o variante, último día) ya hechas
 
 
 @dataclass
@@ -63,6 +64,7 @@ class Workout:
     km: float
     notes: str
     blocks: list[Block] = field(default_factory=list)
+    template: str | None = None  # «plantilla:variante» de la biblioteca
 
 
 @dataclass
@@ -140,52 +142,27 @@ def _round_km(km: float) -> float:
     return max(3.0, round(km * 2) / 2)
 
 
-WARM_KM, COOL_KM = 1.5, 1.0  # calentamiento y vuelta a la calma de las sesiones de calidad
+def athlete_of(inp: PlanInput) -> lib.Athlete:
+    return lib.Athlete(paces=inp.paces, race_pace_s_km=inp.race_pace_s_km, race_distance_m=inp.distance_m,
+                       level=inp.level, injuries=inp.injuries, likes=inp.likes, dislikes=inp.dislikes)  # fmt: skip
 
 
-def _reps(work_km: float, rep_km: float, low: int, high: int) -> int:
-    """Repeticiones que caben en `work_km` (hacia abajo: la sesión no se pasa de su presupuesto)."""
-    return max(low, min(high, math.floor(work_km / rep_km + 1e-9)))
-
-
-def build_workout(kind: str, day: date, km: float, inp: PlanInput, phase: str) -> Workout:
+def build_workout(kind: str, day: date, km: float, inp: PlanInput, phase: str, used: dict[str, date] | None = None,
+                  max_stress: int = 5) -> Workout:  # fmt: skip
     """
     Sesión con bloques y ritmos (s/km) del VDOT; los rangos van de rápido a lento.
-    `km` es lo que le toca a la sesión: las series se dimensionan para encajar en ese presupuesto
-    (repeticiones más cortas con poco volumen, más largas con mucho).
+    `km` es lo que le toca a la sesión: la biblioteca elige la plantilla (variedad según `used`, la fase,
+    el nivel, las lesiones y los gustos) y la dimensiona para encajar en ese presupuesto.
     """
-    e, t, i = inp.paces["easy"], inp.paces["threshold"], inp.paces["interval"]
-    rp = (round(inp.race_pace_s_km - 5), round(inp.race_pace_s_km + 5))
-    warm = Block("warmup", distance_m=WARM_KM * 1000, pace=e)
-    cool = Block("cooldown", distance_m=COOL_KM * 1000, pace=e)
-    work = max(km - WARM_KM - COOL_KM, 1.6)
-    if kind in ("easy", "long"):
-        blocks = [Block("steady", distance_m=km * 1000, pace=e)]
-        notes = "Ritmo conversacional: deberías poder hablar. Si el pulso sube a Z3, baja el ritmo."
-    elif kind == "threshold":
-        rep = 1.6 if work >= 6 else 1.0
-        reps = _reps(work, rep, 2, 6)
-        blocks = [warm, Block("interval", distance_m=rep * 1000, repeat=reps, pace=t, recovery_duration_s=60), cool]
-        km = WARM_KM + COOL_KM + reps * rep
-        notes = "Ritmo «cómodamente duro»: podrías decir frases cortas. Recuperación trotando."
-    elif kind == "intervals":
-        rep = 1.0 if work >= 5 else 0.8 if work >= 3 else 0.4
-        reps = _reps(work, rep, 3, 10)
-        blocks = [warm, Block("interval", distance_m=rep * 1000, repeat=reps, pace=i,
-                              recovery_duration_s=round(rep * 150)), cool]  # fmt: skip
-        km = WARM_KM + COOL_KM + reps * rep
-        notes = "Series a ritmo de VO2max: duras pero iguales todas. Recupera trotando suave."
-    elif kind == "race_pace":
-        share = 0.5 if phase == "taper" else 0.75
-        steady = round(max(1.0, min(work, inp.distance_m / 1000 * share)) * 2) / 2
-        blocks = [warm, Block("steady", distance_m=steady * 1000, pace=rp), cool]
-        km = WARM_KM + COOL_KM + steady
-        notes = "Ensaya el ritmo objetivo de la carrera, con el material que llevarás ese día."
-    else:  # race
-        blocks = [Block("steady", distance_m=inp.distance_m, pace=rp)]
-        km = inp.distance_m / 1000
-        notes = "¡Día de carrera! Sal a tu ritmo objetivo y no te dejes llevar los primeros kilómetros."
-    return Workout(day=day, kind=kind, title=KIND_LABEL[kind], km=round(km, 1), notes=notes, blocks=blocks)
+    if kind == "race":
+        rp = (round(inp.race_pace_s_km - 5), round(inp.race_pace_s_km + 5))
+        return Workout(day=day, kind=kind, title=KIND_LABEL[kind], km=round(inp.distance_m / 1000, 1),
+                       notes="¡Día de carrera! Sal a tu ritmo objetivo y no te dejes llevar los primeros kilómetros.",
+                       blocks=[Block("steady", distance_m=inp.distance_m, pace=rp)])  # fmt: skip
+    used = dict(inp.recent) if used is None else used
+    p = lib.choose(kind, athlete_of(inp), day, used, km, phase, max_stress=max_stress)
+    return Workout(day=day, kind=kind, title=p.title, km=round(p.km or km, 1), notes=p.notes, blocks=p.blocks,
+                   template=p.key)  # fmt: skip
 
 
 def long_run_km(week_km: float, sessions: int, distance_m: float) -> float:
@@ -198,8 +175,13 @@ def long_run_km(week_km: float, sessions: int, distance_m: float) -> float:
     return _round_km(min(max(week_km * 0.3, longest_needed), long_run_cap_km(distance_m)))
 
 
-def week_workouts(week: Week, inp: PlanInput) -> list[Workout]:
-    """Reparte el volumen de la semana en los días disponibles (tirada larga + calidad + suaves)."""
+def week_workouts(week: Week, inp: PlanInput, used: dict[str, date] | None = None) -> list[Workout]:
+    """
+    Reparte el volumen de la semana en los días disponibles (tirada larga + calidad + suaves).
+    `used` lleva las plantillas ya usadas (se comparte entre semanas para dar variedad).
+    """
+    used = dict(inp.recent) if used is None else used
+    stress = 3 if week.is_recovery else 5
     end = week.start + timedelta(days=7)
     days = sorted(d for d in (week.start + timedelta(days=w) for w in inp.weekdays) if d < end)
     if inp.max_sessions_week:
@@ -216,12 +198,12 @@ def week_workouts(week: Week, inp: PlanInput) -> list[Workout]:
     workouts: list[Workout] = []
     remaining = week.target_km
     if race_day:
-        workouts.append(build_workout("race", race_day, 0, inp, week.phase))
+        workouts.append(build_workout("race", race_day, 0, inp, week.phase, used))
         remaining = max(remaining - inp.distance_m / 1000, 3)
     long_km = 0.0
     if long_day:
         long_km = long_run_km(week.target_km, len(days), inp.distance_m)
-        workouts.append(build_workout("long", long_day, long_km, inp, week.phase))
+        workouts.append(build_workout("long", long_day, long_km, inp, week.phase, used, stress))
         remaining -= long_km
     free = [d for d in days if d not in (long_day, race_day)]
     # Calidad separada de la tirada larga (no en días consecutivos cuando se puede).
@@ -230,7 +212,7 @@ def week_workouts(week: Week, inp: PlanInput) -> list[Workout]:
     share = remaining / max(len(free), 1)
     for kind, day in zip(quality, q_days, strict=False):
         budget = min(share + 1.0, long_km - 0.5) if long_km else share + 1.0
-        w = build_workout(kind, day, budget, inp, week.phase)
+        w = build_workout(kind, day, budget, inp, week.phase, used, stress)
         workouts.append(w)
         remaining -= w.km
     easy_days = [d for d in free if d not in q_days]
@@ -238,7 +220,7 @@ def week_workouts(week: Week, inp: PlanInput) -> list[Workout]:
     if long_km:
         per_easy = min(per_easy, max(long_km - 1.0, 3.0))
     for day in easy_days:
-        workouts.append(build_workout("easy", day, per_easy, inp, week.phase))
+        workouts.append(build_workout("easy", day, per_easy, inp, week.phase, used, stress))
     return sorted(workouts, key=lambda w: w.day)
 
 
@@ -252,10 +234,11 @@ def generate(inp: PlanInput) -> list[Week]:
     phase_list = phases(total, inp.distance_m)
     volumes = weekly_volumes(phase_list, inp.current_km_week, peak_km(inp.distance_m, inp.current_km_week))
     weeks = []
+    used = dict(inp.recent)
     for idx, (phase, (km, recovery)) in enumerate(zip(phase_list, volumes, strict=True)):
         week = Week(index=idx + 1, start=start + timedelta(weeks=idx), phase=phase, target_km=km,
                     is_recovery=recovery)  # fmt: skip
-        week.workouts = week_workouts(week, inp)
+        week.workouts = week_workouts(week, inp, used)
         weeks.append(week)
     return weeks
 

@@ -13,6 +13,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { BatchProposal } from "@/components/assistant/batch-proposal";
 import { Button } from "@/components/ui/button";
 import {
   useDecideProposal,
@@ -131,12 +132,14 @@ function ProposalChip({ effect }: { effect: ProposalEffect }) {
             : state === "rejected"
               ? "Rechazada: el plan sigue igual."
               : "Ya respondiste a esta propuesta."}{" "}
-          <Link
-            href={`/plan/${effect.sesion_id}`}
-            className="text-klyp-accent underline"
-          >
-            Ver la sesión
-          </Link>
+          {!(state === "accepted" && effect.resumen.startsWith("Quitar")) && (
+            <Link
+              href={`/plan/${effect.sesion_id}`}
+              className="text-klyp-accent underline"
+            >
+              Ver la sesión
+            </Link>
+          )}
         </p>
       ) : (
         <div className="flex flex-wrap gap-2">
@@ -189,6 +192,7 @@ export function CoachEffects({ effects }: { effects?: CoachEffect[] | null }) {
     (e) =>
       e.tipo === "memoria" ||
       e.tipo === "propuesta" ||
+      e.tipo === "propuesta_lote" ||
       e.tipo === "perfil" ||
       e.tipo === "umbrales",
   );
@@ -200,6 +204,15 @@ export function CoachEffects({ effects }: { effects?: CoachEffect[] | null }) {
           <MemoryChip key={`m${e.id}-${i}`} effect={e} />
         ) : e.tipo === "propuesta" ? (
           <ProposalChip key={`p${e.id}`} effect={e} />
+        ) : e.tipo === "propuesta_lote" ? (
+          <BatchProposal
+            key={`l${e.lote}`}
+            batch={e.lote}
+            summary={e.resumen}
+            reason={e.motivo}
+            warnings={e.avisos}
+            items={e.propuestas}
+          />
         ) : e.tipo === "perfil" || e.tipo === "umbrales" ? (
           <DataChip key={`${e.tipo}-${i}`} effect={e} />
         ) : null,

@@ -66,7 +66,9 @@ class CheckinOut(BaseModel):
 
 class ProposalOut(BaseModel):
     id: int
-    planned_session_id: int
+    planned_session_id: int | None
+    action: str
+    batch_id: str | None
     session_title: str | None
     session_day: date | None
     summary: str
@@ -83,10 +85,11 @@ def _settings_out(session: SessionDep, user_id: int) -> CoachSettingsOut:
 
 
 def _proposal_out(session: SessionDep, p: PlanProposal) -> ProposalOut:
-    planned = session.get(PlannedSession, p.planned_session_id)
-    return ProposalOut(id=p.id, planned_session_id=p.planned_session_id,
-                       session_title=planned.title if planned else None,
-                       session_day=planned.day if planned else None, summary=coach.describe(p, planned),
+    planned = session.get(PlannedSession, p.planned_session_id) if p.planned_session_id else None
+    day = planned.day if planned else (date.fromisoformat(p.change["day"]) if p.change.get("day") else None)
+    return ProposalOut(id=p.id, planned_session_id=p.planned_session_id, action=p.action, batch_id=p.batch_id,
+                       session_title=planned.title if planned else p.change.get("title"),
+                       session_day=day, summary=coach.describe(p, planned),
                        reason=p.reason, change=p.change, status=p.status, created_at=p.created_at)  # fmt: skip
 
 
@@ -190,8 +193,20 @@ def list_proposals(
         select(PlanProposal)
         .where(PlanProposal.user_id == user.id, PlanProposal.status == status_)
         .order_by(PlanProposal.created_at.desc())  # type: ignore[attr-defined]
-        .limit(30)
+        .limit(80)
     ).all()
+    return [_proposal_out(session, p) for p in rows]
+
+
+@router.post("/proposals/batch/{batch_id}/{decision}", summary="Aceptar o rechazar todas las propuestas de un lote")
+def decide_batch(batch_id: str, decision: str, session: SessionDep, user: CurrentUser) -> list[ProposalOut]:
+    if decision not in ("accept", "reject"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Acción desconocida.")
+    try:
+        rows = coach.decide_batch(session, user.id, batch_id[:16], decision == "accept")
+    except coach.CoachError as exc:
+        code = status.HTTP_404_NOT_FOUND if "no encontrada" in str(exc) else status.HTTP_409_CONFLICT
+        raise HTTPException(code, str(exc)) from exc
     return [_proposal_out(session, p) for p in rows]
 
 

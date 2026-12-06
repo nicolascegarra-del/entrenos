@@ -41,6 +41,8 @@ class PlannedSession(SQLModel, table=True):
     # Ruta planificada en el mapa para esta sesión (opcional).
     planned_route_id: int | None = Field(default=None, foreign_key="planned_route.id", index=True, ondelete="SET NULL")
     session_kind: str | None = Field(default=None, max_length=16)  # easy | long | threshold | intervals | test…
+    source: str = Field(default="", max_length=16, sa_column_kwargs={"server_default": ""})  # "" | coach
+    template_key: str | None = Field(default=None, max_length=48)  # «plantilla:variante» de la biblioteca
     # Sesión de test: protocolo de `performance_tests.PROTOCOLS` (al sincronizar se analiza sola).
     test_protocol: str | None = Field(default=None, max_length=32)
     # Envío al reloj (Garmin Connect): ids remotos, estado y huella de lo enviado para detectar cambios.

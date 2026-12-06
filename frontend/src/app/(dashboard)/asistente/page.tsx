@@ -251,7 +251,7 @@ function AssistantChat() {
             }
             if (effect.tipo === "memoria")
               queryClient.invalidateQueries({ queryKey: ["coach-memories"] });
-            if (effect.tipo === "propuesta")
+            if (effect.tipo === "propuesta" || effect.tipo === "propuesta_lote")
               queryClient.invalidateQueries({ queryKey: ["coach-proposals"] });
             setPending((prev) =>
               prev.map((b) =>

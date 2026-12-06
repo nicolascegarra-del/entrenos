@@ -10,6 +10,7 @@ import {
 import Link from "next/link";
 import { toast } from "sonner";
 
+import { BatchProposal } from "@/components/assistant/batch-proposal";
 import { Button } from "@/components/ui/button";
 import {
   useAiProviders,
@@ -52,7 +53,48 @@ export function CoachNudges() {
         />
       </Link>,
     );
+  // Lotes (semana o bloque): una tarjeta con «Aceptar todo»; los cambios sueltos, enlace a su sesión.
+  const batches = new Map<string, PlanProposal[]>();
   for (const p of proposals ?? [])
+    if (p.batch_id)
+      batches.set(p.batch_id, [...(batches.get(p.batch_id) ?? []), p]);
+  for (const [batch, rows] of batches) {
+    const news = rows.filter((r) => r.action === "create").length;
+    const gone = rows.length - news;
+    items.push(
+      <BatchProposal
+        key={`b${batch}`}
+        card
+        batch={batch}
+        summary={[
+          news &&
+            `${news} sesión${news === 1 ? "" : "es"} nueva${news === 1 ? "" : "s"}`,
+          gone && `quitar ${gone}`,
+        ]
+          .filter(Boolean)
+          .join(" y ")}
+        reason={rows[0].reason}
+        warnings={
+          (rows.find((r) => Array.isArray(r.change.avisos))?.change.avisos ??
+            []) as string[]
+        }
+        items={[...rows]
+          .sort((x, y) =>
+            String(x.session_day).localeCompare(String(y.session_day)),
+          )
+          .map((r) => ({
+            id: r.id,
+            accion: r.action,
+            dia: r.session_day,
+            titulo: r.session_title,
+            resumen: r.summary,
+          }))}
+      />,
+    );
+  }
+  for (const p of (proposals ?? []).filter(
+    (x) => !x.batch_id && x.planned_session_id != null,
+  ))
     items.push(
       <Link
         key={`p${p.id}`}

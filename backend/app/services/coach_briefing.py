@@ -290,7 +290,7 @@ def _variety(session: Session, user_id: int, activities: list[Activity], today: 
         if day > today - timedelta(days=21):
             kinds_21[KIND_LABELS.get(kind, kind)] = kinds_21.get(KIND_LABELS.get(kind, kind), 0) + 1
     runs = any(sport_family(a.sport) == "running" for a in recent)
-    missing = []
+    missing, kinds = [], []
     for kind, (label, days) in STIMULI.items():
         if kind != "strength" and not runs:
             continue
@@ -298,7 +298,8 @@ def _variety(session: Session, user_id: int, activities: list[Activity], today: 
         gap = (today - seen).days if seen else None
         if gap is None or gap > days:
             missing.append(f"sin {label} " + (f"en {gap // 7} semanas" if gap else "en 2 meses"))
-    return {"sesiones_21d": kinds_21, "estimulos_que_faltan": missing}
+            kinds.append(kind)
+    return {"sesiones_21d": kinds_21, "estimulos_que_faltan": missing, "tipos_que_faltan": kinds}
 
 
 def _progression(session: Session, user_id: int, activities: list[Activity], today: date) -> dict:

@@ -105,9 +105,13 @@ MODO PLANIFICACIÓN:
   disponibilidad, preferencias y lesiones de la ficha.
 - Da la estructura de la semana o del bloque (días, tipo de sesión, carga aproximada) y desarrolla en detalle solo
   las sesiones clave, con ritmos/FC de sus zonas.
+- Saca las sesiones de biblioteca_sesiones (ya vienen con sus ritmos, FC o potencia y sin repetir lo reciente);
+  no inventes una estructura si hay una plantilla que sirve.
 - Comprueba tú mismo las reglas: subida ≤ 10–15 %, ACWR ≤ 1,3, 2–3 de calidad sin dos duras seguidas, tirada
   larga ≤ 30–35 % del volumen, descarga cada 3–4 semanas.
-- Los cambios en su plan siempre como propuesta (proponer_cambio_plan); nunca digas que ya están hechos.""",
+- Todo va como propuesta y nunca digas que ya está hecho: sesiones nuevas con proponer_sesiones, una semana o un
+  bloque entero con proponer_microciclo, cambios con proponer_cambio_plan y quitar con proponer_borrar_sesion.
+- Si la propuesta vuelve con «avisos», corrígela (menos volumen, mover la sesión dura…) antes de insistir.""",
     "chequeo": """\
 MODO CHEQUEO DEL DÍA:
 - Decide entre MANTENER, SUAVIZAR, CAMBIAR o DESCANSAR la sesión de hoy, con el semáforo de recuperación y su

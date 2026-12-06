@@ -58,10 +58,16 @@ function PlannedCard({ plan }: { plan: PlannedSession }) {
         <Icon className="mt-0.5 size-4 shrink-0 text-klyp-accent" aria-hidden />
         <span className="line-clamp-2">{plan.title}</span>
       </p>
-      {plan.plan_id != null && (
-        <p className="mt-0.5 text-[11px] font-medium text-klyp-accent">
-          Plan automático
+      {plan.source === "coach" ? (
+        <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-klyp-accent">
+          <Sparkles className="size-3" aria-hidden /> Entrenador IA
         </p>
+      ) : (
+        plan.plan_id != null && (
+          <p className="mt-0.5 text-[11px] font-medium text-klyp-accent">
+            Plan automático
+          </p>
+        )
       )}
       {(plan.garmin_status === "sent" || plan.coros_status === "sent") && (
         <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground">

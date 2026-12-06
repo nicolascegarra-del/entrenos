@@ -15,13 +15,14 @@ from datetime import date, timedelta
 from sqlmodel import Session, col, select
 
 from app.models import Activity, ActivityFeedback, ActivityStream, DailyMetric, Gear, Lap, PlannedSession, RaceGoal
-from app.services import coach, coach_log
+from app.services import coach, coach_log, workout_library
 from app.services import progress as prog
 from app.services.insights import decoupling_pct, is_steady
 from app.services.llm import ToolSpec
 from app.services.metric_catalog import CATALOG, RECORD_DISTANCES
 from app.services.plan_steps import local_day, sport_family
 from app.services.streams import downsample
+from app.services.workout_library import SYSTEM_LABEL as SYSTEMS
 
 logger = logging.getLogger(__name__)
 
@@ -924,6 +925,44 @@ TOOLS: list[ToolSpec] = [
         "Avisos de riesgo de lesión (subida de volumen, monotonía, ACWR, tirada larga) y estado de las zapatillas.",
         {"type": "object", "properties": {}},
     ),
+    ToolSpec(
+        "biblioteca_sesiones",
+        "Biblioteca profesional de sesiones (carrera, bici y fuerza) ya calculadas con SUS ritmos, FC umbral y "
+        "FTP, ordenadas por lo que más le conviene: variedad (no repite en 14 días), fase, nivel, lesiones de la "
+        "ficha, gustos y estímulo que le falta. Úsala SIEMPRE antes de prescribir una sesión en vez de inventarla, "
+        "y cita su «clave» al proponerla.",
+        {
+            "type": "object",
+            "properties": {
+                "deporte": {"type": "string", "enum": ["running", "cycling", "strength"]},
+                "tipo": {
+                    "type": "string",
+                    "enum": [
+                        "easy",
+                        "long",
+                        "threshold",
+                        "intervals",
+                        "race_pace",
+                        "progressive",
+                        "technique",
+                        "trail",
+                        "tempo",
+                        "neuromuscular",
+                        "strength",
+                        "core",
+                        "mobility",
+                        "prevention",
+                    ],
+                },  # fmt: skip
+                "sistema": {"type": "string", "enum": list(SYSTEMS)},
+                "fase": {"type": "string", "enum": ["base", "build", "peak", "taper"]},
+                "km": {"type": "number", "description": "Presupuesto de la sesión de carrera en km"},
+                "minutos": {"type": "number", "description": "Presupuesto en minutos (bici, fuerza o carrera)"},
+                "clave": {"type": "string", "description": "Calcular una plantilla concreta («plantilla:variante»)"},
+                "limite": {"type": "integer", "description": "Máximo de sesiones (1–8)"},
+            },
+        },
+    ),
 ]
 
 _BLOCK = {
@@ -940,6 +979,27 @@ _BLOCK = {
     },
     "required": ["kind", "repeat"],
 }
+
+_NEW_SESSION = {
+    "type": "object",
+    "properties": {
+        "dia": {"type": "string", "description": "Fecha AAAA-MM-DD (de hoy a 8 semanas)"},
+        "clave": {"type": "string", "description": "Plantilla de biblioteca_sesiones («plantilla:variante»)"},
+        "km": {"type": "number", "description": "Presupuesto en km (carrera)"},
+        "minutos": {"type": "number", "description": "Presupuesto en minutos (bici, fuerza)"},
+        "titulo": {"type": "string", "description": "Opcional con clave; obligatorio sin ella"},
+        "notas": {"type": "string"},
+        "deporte": {"type": "string", "enum": ["running", "cycling", "strength"], "description": "Sin clave"},
+        "tipo": {"type": "string", "description": "Sin clave: easy, long, threshold, intervals, race_pace…"},
+        "bloques": {
+            "type": "array",
+            "items": {"type": "object"},
+            "description": "Sin clave: bloques como en proponer_cambio_plan",
+        },
+    },
+    "required": ["dia"],
+}
+
 
 COACH_TOOLS: list[ToolSpec] = [
     ToolSpec(
@@ -1026,6 +1086,47 @@ COACH_TOOLS: list[ToolSpec] = [
         },
     ),
     ToolSpec(
+        "proponer_sesiones",
+        "Propone de 1 a 7 sesiones NUEVAS en su calendario (no las crea: la persona las acepta todas o una a una). "
+        "Usa la «clave» de biblioteca_sesiones (salen con sus ritmos/FC/potencia) o, si no hay plantilla, deporte, "
+        "título y bloques. Se comprueban las reglas de seguridad; si alguna falla te devuelve «avisos» y no se "
+        "propone nada.",
+        {
+            "type": "object",
+            "properties": {
+                "sesiones": {"type": "array", "items": _NEW_SESSION, "description": "1–7 sesiones"},
+                "motivo": {"type": "string", "description": "Por qué (se le enseña tal cual)"},
+                "asumir_avisos": {"type": "boolean", "description": "Solo si hay un motivo de peso para saltar avisos"},
+            },
+            "required": ["sesiones", "motivo"],
+        },
+    ),
+    ToolSpec(
+        "proponer_microciclo",
+        "Propone una semana o un bloque de hasta 4 semanas completo (hasta 28 sesiones), con su reparto de carga y "
+        "descarga. Con sustituir=true (por defecto) también propone quitar las sesiones aún no hechas de esos días, "
+        "para que el bloque sustituya al plan actual. Mismas reglas y avisos que proponer_sesiones.",
+        {
+            "type": "object",
+            "properties": {
+                "sesiones": {"type": "array", "items": _NEW_SESSION, "description": "Sesiones del bloque"},
+                "motivo": {"type": "string", "description": "Objetivo del bloque y por qué"},
+                "sustituir": {"type": "boolean", "description": "Quitar lo que ya hay esos días (por defecto sí)"},
+                "asumir_avisos": {"type": "boolean"},
+            },
+            "required": ["sesiones", "motivo"],
+        },
+    ),
+    ToolSpec(
+        "proponer_borrar_sesion",
+        "Propone quitar una sesión futura del plan (la persona lo acepta o no). Usa el id de plan_y_objetivos.",
+        {
+            "type": "object",
+            "properties": {"sesion_id": {"type": "integer"}, "motivo": {"type": "string"}},
+            "required": ["sesion_id", "motivo"],
+        },
+    ),
+    ToolSpec(
         "anotar_recomendacion",
         "Apunta en tu diario de entrenador un consejo, prescripción o aviso IMPORTANTE que acabas de darle, para "
         "hacerle seguimiento más adelante y no repetirte. Una frase con la cifra clave (p. ej. «Bajar la tirada "
@@ -1052,6 +1153,9 @@ EFFECT_TOOLS = {
     "guardar_umbrales",
     "terminar_entrevista",
     "proponer_cambio_plan",
+    "proponer_sesiones",
+    "proponer_microciclo",
+    "proponer_borrar_sesion",
 }
 
 _HANDLERS: dict[str, Callable[[Session, int, dict], tuple[str, dict]]] = {
@@ -1067,6 +1171,7 @@ _HANDLERS: dict[str, Callable[[Session, int, dict], tuple[str, dict]]] = {
     "salud_diaria": salud_diaria,
     "noche_detalle": noche_detalle,
     "lesiones_y_material": lesiones_y_material,
+    "biblioteca_sesiones": workout_library.tool_biblioteca,
     "memoria_del_atleta": coach.tool_memoria,
     "guardar_en_memoria": coach.tool_guardar,
     "olvidar_dato": coach.tool_olvidar,
@@ -1074,6 +1179,9 @@ _HANDLERS: dict[str, Callable[[Session, int, dict], tuple[str, dict]]] = {
     "guardar_umbrales": coach.tool_umbrales,
     "terminar_entrevista": coach.tool_terminar_entrevista,
     "proponer_cambio_plan": coach.tool_proponer,
+    "proponer_sesiones": coach.tool_proponer_sesiones,
+    "proponer_microciclo": coach.tool_proponer_microciclo,
+    "proponer_borrar_sesion": coach.tool_proponer_borrar,
     "anotar_recomendacion": coach_log.tool_anotar,
 }
 
