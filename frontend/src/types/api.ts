@@ -1492,6 +1492,17 @@ export interface PlanProposal {
   created_at: string;
 }
 
+export type MorningDecision = "mantener" | "suavizar" | "cambiar" | "descansar";
+
+/** Chequeo de la mañana: qué hacer con la sesión de hoy y, si las zonas son viejas, un test propuesto. */
+export interface MorningCheck {
+  day: string;
+  decision: MorningDecision | null;
+  message: string | null;
+  proposal: PlanProposal | null;
+  test_proposal: PlanProposal | null;
+}
+
 // ─── Oura Ring ───────────────────────────────────────────────────────────────
 
 /** Fuente de sueño y recuperación elegida: automática, la del reloj o la del anillo. */

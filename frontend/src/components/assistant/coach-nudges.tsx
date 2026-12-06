@@ -16,10 +16,12 @@ import {
   useAiProviders,
   useCheckin,
   useDecideProposal,
+  useMorningCheck,
   useProposals,
 } from "@/hooks/use-api";
 import { ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { shownProposalIds } from "@/lib/morning-check";
 import type { PlanProposal } from "@/types/api";
 
 /** Hoy: revisión semanal pendiente y propuestas del entrenador sin responder. */
@@ -28,7 +30,9 @@ export function CoachNudges() {
   const hasAi = ai?.providers.some((p) => p.configured && p.enabled);
   const { data: checkin } = useCheckin();
   const { data: proposals } = useProposals();
+  const { data: morning } = useMorningCheck();
   if (!hasAi) return null;
+  const inMorningCard = shownProposalIds(morning); // ya se responden en la tarjeta del chequeo
   const items = [];
   if (checkin?.status === "pending")
     items.push(
@@ -56,7 +60,7 @@ export function CoachNudges() {
   // Lotes (semana o bloque): una tarjeta con «Aceptar todo»; los cambios sueltos, enlace a su sesión.
   const batches = new Map<string, PlanProposal[]>();
   for (const p of proposals ?? [])
-    if (p.batch_id)
+    if (p.batch_id && !inMorningCard.includes(p.id))
       batches.set(p.batch_id, [...(batches.get(p.batch_id) ?? []), p]);
   for (const [batch, rows] of batches) {
     const news = rows.filter((r) => r.action === "create").length;
@@ -93,7 +97,10 @@ export function CoachNudges() {
     );
   }
   for (const p of (proposals ?? []).filter(
-    (x) => !x.batch_id && x.planned_session_id != null,
+    (x) =>
+      !x.batch_id &&
+      x.planned_session_id != null &&
+      !inMorningCard.includes(x.id),
   ))
     items.push(
       <Link
