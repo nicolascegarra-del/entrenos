@@ -9,6 +9,7 @@ from app.core.db import engine
 from app.models import SyncRun, SyncStatus, User, UserStatus
 from app.services.achievements import evaluate as evaluate_achievements
 from app.services.activity_review import queue_reviews
+from app.services.coach_briefing import invalidate as invalidate_briefing
 from app.services.garmin_client import GarminConnectClient, GarminNotConnectedError, has_tokens
 from app.services.gear import assign_default as assign_default_gear
 from app.services.gear import import_garmin_gear
@@ -74,6 +75,7 @@ def sync_user(user_id: int, days: int = 7, max_new: int | None = 50) -> str:
                     _safe(lambda s, u: overload(s, u, injury_report(s, u)), session, user_id)
                     _safe(match_segments, session, user_id, run.started_at)  # pasadas por tramos y retos
                     _safe(evaluate_achievements, session, user_id)  # logros nuevos (también de tramos)
+                    invalidate_briefing(user_id)  # el diagnóstico del entrenador, con lo nuevo (nunca falla)
                     # Análisis de la IA de cada entreno nuevo (si el usuario lo tiene activado).
                     _safe(queue_reviews, session, user_id, run.started_at)
             else:

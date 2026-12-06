@@ -15,7 +15,7 @@ from datetime import date, timedelta
 from sqlmodel import Session, col, select
 
 from app.models import Activity, ActivityFeedback, ActivityStream, DailyMetric, Gear, Lap, PlannedSession, RaceGoal
-from app.services import coach
+from app.services import coach, coach_log
 from app.services import progress as prog
 from app.services.insights import decoupling_pct, is_steady
 from app.services.llm import ToolSpec
@@ -1025,6 +1025,21 @@ COACH_TOOLS: list[ToolSpec] = [
             "required": ["sesion_id", "motivo"],
         },
     ),
+    ToolSpec(
+        "anotar_recomendacion",
+        "Apunta en tu diario de entrenador un consejo, prescripción o aviso IMPORTANTE que acabas de darle, para "
+        "hacerle seguimiento más adelante y no repetirte. Una frase con la cifra clave (p. ej. «Bajar la tirada "
+        "larga a 16 km hasta que el desacople baje del 5 %»). No anotes charla ni datos.",
+        {
+            "type": "object",
+            "properties": {
+                "tipo": {"type": "string", "enum": ["recomendacion", "prescripcion", "aviso"]},
+                "resumen": {"type": "string", "description": "Máximo 200 caracteres"},
+                "sesion_id": {"type": "integer", "description": "Sesión del plan relacionada (opcional)"},
+            },
+            "required": ["tipo", "resumen"],
+        },
+    ),
 ]
 # Solo lectura (análisis automáticos) y todas (chat con el entrenador).
 READ_TOOLS = TOOLS
@@ -1059,6 +1074,7 @@ _HANDLERS: dict[str, Callable[[Session, int, dict], tuple[str, dict]]] = {
     "guardar_umbrales": coach.tool_umbrales,
     "terminar_entrevista": coach.tool_terminar_entrevista,
     "proponer_cambio_plan": coach.tool_proponer,
+    "anotar_recomendacion": coach_log.tool_anotar,
 }
 
 

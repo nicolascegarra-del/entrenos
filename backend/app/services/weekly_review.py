@@ -18,7 +18,7 @@ from app.core.crypto import decrypt_secret
 from app.models import AiProvider, CoachSettings, User, UserStatus, WeeklyCheckin
 from app.services import ai_tools, coach, notifications
 from app.services.activity_review import active_config
-from app.services.llm import LLMError, stream_chat
+from app.services.llm import LLMError, model_for, stream_chat
 
 logger = logging.getLogger(__name__)
 
@@ -156,8 +156,9 @@ def generate(session: Session, checkin_id: int) -> WeeklyCheckin | None:
     try:
         history = [{"role": "user", "content": question}]
         key = decrypt_secret(config.key_enc)
-        for chunk in stream_chat(AiProvider(config.provider), key, config.model, system, history,
-                                 tools=ai_tools.TOOLS, executor=run):  # fmt: skip
+        provider = AiProvider(config.provider)
+        model = model_for(provider, config.model, config.auto_model, "auto")
+        for chunk in stream_chat(provider, key, model, system, history, tools=ai_tools.TOOLS, executor=run):
             if chunk.text:
                 parts.append(chunk.text)
     except LLMError as exc:

@@ -25,12 +25,13 @@ from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.db import engine
 from app.core.rate_limit import limiter
 from app.models import Activity, AiProvider, AiProviderConfig, ChatConversation, ChatMessage, User
-from app.services import ai_tools, chat_markers, coach
+from app.services import ai_tools, chat_markers, coach, coach_briefing, coach_log, coach_prompts
 from app.services import progress as prog
-from app.services.ai_context import conversation_title, format_context, interview_prompt, system_prompt
+from app.services.ai_context import conversation_title, format_context, interview_prompt
 from app.services.ai_tools import clock
+from app.services.coach_log import summarize_history
 from app.services.insights import build_insights
-from app.services.llm import PROVIDERS, LLMError, check_model, list_models, stream_chat
+from app.services.llm import PROVIDERS, TASK_DEFAULTS, LLMError, check_model, list_models, stream_chat
 from app.services.plan_steps import local_day
 from app.services.profile import age_on, get_profile
 from app.services.zones import latest_zones
@@ -53,8 +54,11 @@ class ProviderOut(BaseModel):
     privacy: str
     default_model: str
     suggested_models: list[str]
+    recommended_chat_model: str
+    recommended_auto_model: str
     configured: bool
     model: str | None
+    auto_model: str | None = None  # nulo = el recomendado para los análisis automáticos
     key_last4: str | None
     enabled: bool
     is_default: bool
@@ -69,7 +73,10 @@ class ProvidersOut(BaseModel):
 
 class ProviderIn(BaseModel):
     api_key: str | None = Field(default=None, min_length=8, max_length=300, description="Vacía = conservar la actual")
-    model: str = Field(pattern=MODEL_PATTERN)
+    model: str = Field(pattern=MODEL_PATTERN, description="Modelo para el chat con el entrenador")
+    auto_model: str | None = Field(
+        default=None, pattern=MODEL_PATTERN, description="Modelo para los análisis automáticos (vacío = recomendado)"
+    )
     enabled: bool = True
     is_default: bool = False
 
@@ -93,7 +100,10 @@ class ChatIn(BaseModel):
     message: str = Field(default="", max_length=2000)
     conversation_id: int | None = None
     provider: AiProvider | None = None
-    mode: Literal["interview"] | None = Field(default=None, description="interview = entrevista inicial")
+    mode: Literal["interview", "analisis", "planificacion", "chequeo", "carrera", "charla"] | None = Field(
+        default=None,
+        description="interview = entrevista inicial; el resto fija el modo del entrenador (si no, se deduce)",
+    )
     regenerate: bool = Field(
         default=False,
         description="Repetir la respuesta a la última pregunta de la conversación (Reintentar / Otra respuesta)",
@@ -250,8 +260,11 @@ def get_providers(session: SessionDep, user: CurrentUser) -> ProvidersOut:
                 privacy=info.privacy,
                 default_model=info.default_model,
                 suggested_models=list(info.suggested_models),
+                recommended_chat_model=TASK_DEFAULTS[provider][0],
+                recommended_auto_model=TASK_DEFAULTS[provider][1],
                 configured=c is not None,
                 model=c.model if c else None,
+                auto_model=c.auto_model if c else None,
                 key_last4=c.key_last4 if c else None,
                 enabled=c.enabled if c else False,
                 is_default=c.is_default if c else False,
@@ -282,14 +295,28 @@ def save_provider(provider: AiProvider, body: ProviderIn, session: SessionDep, u
         config = AiProviderConfig(user_id=user.id, provider=provider, model=body.model, key_enc="", key_last4="")
     # Si cambia la clave o el modelo, se comprueba que el modelo responde antes de guardar: los proveedores
     # siguen listando modelos retirados y así nunca queda guardado uno que falle.
-    if body.enabled and (api_key or body.model != config.model):
-        try:
-            check_model(provider, api_key or decrypt_secret(config.key_enc), body.model)
-        except LLMError as exc:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, exc.message) from exc
+    auto_model = body.auto_model or None
+    if body.enabled:
+        key = api_key or (decrypt_secret(config.key_enc) if config.key_enc else "")
+        checks = [("chat", body.model, bool(api_key) or body.model != config.model)]
+        checks.append(
+            (
+                "análisis automáticos",
+                auto_model,
+                bool(auto_model) and (bool(api_key) or auto_model != config.auto_model),
+            )
+        )
+        for label, model, changed in checks:
+            if not changed:
+                continue
+            try:
+                check_model(provider, key, model)
+            except LLMError as exc:
+                detail = exc.message if label == "chat" else f"Modelo para {label}: {exc.message}"
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, detail) from exc
     if api_key:
         config.key_enc, config.key_last4 = encrypt_secret(api_key), api_key[-4:]
-    config.model, config.enabled = body.model, body.enabled
+    config.model, config.auto_model, config.enabled = body.model, auto_model, body.enabled
     # El primero que se configura queda como predeterminado; marcar uno desmarca los demás.
     others_default = any(c.is_default and c.enabled for p, c in configs.items() if p != provider)
     config.is_default = body.enabled and (body.is_default or not others_default)
@@ -481,6 +508,7 @@ def chat(request: Request, body: ChatIn, session: SessionDep, user: CurrentUser)
         .limit(HISTORY_MESSAGES)
     ).all()
     history = [{"role": m.role, "content": m.content} for m in reversed(previous)]
+    first_kept_id = previous[-1].id if len(previous) == HISTORY_MESSAGES else None
     if not body.regenerate:
         history.append({"role": "user", "content": message})
         session.add(ChatMessage(conversation_id=conversation.id, role="user", content=message))
@@ -489,10 +517,20 @@ def chat(request: Request, body: ChatIn, session: SessionDep, user: CurrentUser)
     session.commit()
 
     # Todo lo que necesita la BD se lee aquí: el generador corre después y usa su propia sesión.
-    system = system_prompt(format_context(_gather(session, user), date.today()))
-    system += "\n\n" + coach.context_block(session, user.id)
-    if body.mode == "interview":
-        system += "\n" + interview_prompt()
+    context = "\n\n".join(
+        [
+            coach_briefing.format_briefing(coach_briefing.cached_briefing(session, user.id)),
+            format_context(_gather(session, user), date.today()),
+            coach.context_block(session, user.id),
+            coach_log.context_block(session, user.id),
+        ]
+    )
+    question = message or next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
+    mode = coach_prompts.detect_mode(question, body.mode)
+    earlier = summarize_history(session, conversation, config, first_kept_id)
+    extra = [interview_prompt() if body.mode == "interview" else "",
+             f"LO HABLADO ANTES EN ESTA CONVERSACIÓN (resumen):\n{earlier}" if earlier else ""]  # fmt: skip
+    system = coach_prompts.system_prompt(context, mode, "\n\n".join(e for e in extra if e))
     # Calcular el contexto guarda cachés (curva de ritmos, huellas de recorrido) en las actividades: se
     # confirman ya para no dejar filas bloqueadas mientras dura la respuesta (las herramientas escriben las mismas).
     session.commit()
@@ -520,7 +558,7 @@ def chat(request: Request, body: ChatIn, session: SessionDep, user: CurrentUser)
 
             try:
                 for chunk in stream_chat(provider, api_key, model, system, history, tools=ai_tools.TOOLS,
-                                         executor=run_tool):  # fmt: skip
+                                         executor=run_tool, task="chat"):  # fmt: skip
                     if chunk.tool:
                         consulted.append(chunk.tool)
                         yield _sse("tool", {"label": chunk.tool})

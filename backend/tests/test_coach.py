@@ -238,7 +238,7 @@ def test_responder_revision_y_resumen(client, user, session, monkeypatch):
     opened = client.post("/api/v1/coach/checkin", headers=h).json()
     assert opened["status"] == "pending"
 
-    def fake_stream(provider, key, model, system, history, tools=None, executor=None):
+    def fake_stream(provider, key, model, system, history, tools=None, executor=None, task="auto"):
         assert "Revisión de la semana" in history[0]["content"] and "molestias: gemelo derecho" in history[0]["content"]
         assert "LO QUE SÉ DEL ATLETA" in system
         dato = "Molestia en el gemelo derecho (oct 2026)"
@@ -264,7 +264,7 @@ def test_chat_con_efectos_y_entrevista(client, user, session, monkeypatch):
     _ai(session, user)
     seen: dict = {}
 
-    def fake_stream(provider, key, model, system, history, tools=None, executor=None):
+    def fake_stream(provider, key, model, system, history, tools=None, executor=None, task="auto"):
         seen["system"] = system
         seen["tools"] = [t.name for t in tools]
         executor(llm.ToolCall(id="1", name="guardar_en_memoria",

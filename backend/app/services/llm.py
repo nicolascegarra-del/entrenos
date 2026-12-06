@@ -9,8 +9,10 @@ los mensajes de error.
 
 import json
 import logging
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from typing import Literal
 
 import httpx
 
@@ -18,9 +20,14 @@ from app.models import AiProvider
 
 logger = logging.getLogger(__name__)
 
-TIMEOUT = httpx.Timeout(90.0, connect=10.0)
-MAX_OUTPUT_TOKENS = 3000
+TIMEOUT = httpx.Timeout(120.0, connect=10.0)
 MAX_TOOL_ROUNDS = 6  # consultas de datos por pregunta antes de obligar a responder
+
+# Tareas: `chat` (el entrenador conversando y planificando: modelo potente y con razonamiento) y `auto`
+# (análisis de cada entreno, revisión semanal, chequeo de la mañana: modelo barato y respuesta corta).
+Task = Literal["chat", "auto"]
+MAX_OUTPUT = {"chat": 16000, "auto": 6000}  # tokens de salida (incluye lo que razona el modelo)
+THINKING_BUDGET = 4000  # razonamiento en el chat con los modelos que piden un presupuesto fijo
 
 
 @dataclass(frozen=True)
@@ -70,6 +77,23 @@ PROVIDERS: dict[AiProvider, ProviderInfo] = {
         "para probar; lo que envías va a la API alojada de NVIDIA, así que revisa sus condiciones.",
     ),
 }
+
+
+# Modelo recomendado por tarea y proveedor (chat, automático). `AiProviderConfig.model` es el del chat que elige
+# la persona; `auto_model` nulo = el recomendado barato de aquí.
+TASK_DEFAULTS: dict[AiProvider, tuple[str, str]] = {
+    AiProvider.OPENAI: ("gpt-5", "gpt-5-mini"),
+    AiProvider.ANTHROPIC: ("claude-sonnet-5-5", "claude-haiku-5-5"),
+    AiProvider.GEMINI: ("gemini-pro-latest", "gemini-3.5-flash"),
+    AiProvider.NVIDIA: ("openai/gpt-oss-120b", "meta/llama-3.1-8b-instruct"),
+}
+
+
+def model_for(provider: AiProvider, chat_model: str, auto_model: str | None, task: Task) -> str:
+    """Modelo que se usa para una tarea: el elegido para el chat, o el automático (o su recomendado)."""
+    if task == "chat":
+        return chat_model
+    return auto_model or TASK_DEFAULTS[provider][1]
 
 
 class LLMError(Exception):
@@ -178,16 +202,22 @@ def _openai_tools(tools: list[ToolSpec]) -> list[dict]:
 NVIDIA_BASE = "https://integrate.api.nvidia.com/v1"  # compatible con la API de OpenAI
 
 
+def _openai_reasoning(model: str) -> bool:
+    return model.startswith(("gpt-5", "o1", "o3", "o4"))
+
+
 def _openai_request(api_key: str, model: str, system: str, native: list[dict], tools: list[ToolSpec] | None,
-                    allow_tools: bool, base: str = "https://api.openai.com/v1",
+                    allow_tools: bool, task: Task = "auto", base: str = "https://api.openai.com/v1",
                     token_param: str = "max_completion_tokens") -> tuple[str, dict, dict]:  # fmt: skip
     body = {
         "model": model,
         "messages": [{"role": "system", "content": system}, *native],
         "stream": True,
         "stream_options": {"include_usage": True},
-        token_param: MAX_OUTPUT_TOKENS * 4,  # los modelos de razonamiento gastan tokens en pensar
+        token_param: MAX_OUTPUT[task] * 2,  # los modelos de razonamiento gastan tokens en pensar
     }
+    if token_param == "max_completion_tokens" and _openai_reasoning(model):
+        body["reasoning_effort"] = "medium" if task == "chat" else "low"
     if tools:
         body["tools"] = _openai_tools(tools)
         body["tool_choice"] = "auto" if allow_tools else "none"
@@ -195,9 +225,9 @@ def _openai_request(api_key: str, model: str, system: str, native: list[dict], t
 
 
 def _nvidia_request(api_key: str, model: str, system: str, native: list[dict], tools: list[ToolSpec] | None,
-                    allow_tools: bool) -> tuple[str, dict, dict]:  # fmt: skip
+                    allow_tools: bool, task: Task = "auto") -> tuple[str, dict, dict]:  # fmt: skip
     """NVIDIA NIM habla el protocolo de OpenAI, pero con `max_tokens` en vez de `max_completion_tokens`."""
-    return _openai_request(api_key, model, system, native, tools, allow_tools, NVIDIA_BASE, "max_tokens")
+    return _openai_request(api_key, model, system, native, tools, allow_tools, task, NVIDIA_BASE, "max_tokens")
 
 
 def _openai_chunks(events: Iterator[dict]) -> Iterator[Chunk]:
@@ -263,11 +293,14 @@ def _gemini_native(messages: list[dict]) -> list[dict]:
 
 
 def _gemini_request(api_key: str, model: str, system: str, native: list[dict], tools: list[ToolSpec] | None,
-                    allow_tools: bool) -> tuple[str, dict, dict]:  # fmt: skip
+                    allow_tools: bool, task: Task = "auto") -> tuple[str, dict, dict]:  # fmt: skip
+    config: dict = {"maxOutputTokens": MAX_OUTPUT[task] * 2}
+    if task == "chat":
+        config["thinkingConfig"] = {"thinkingBudget": THINKING_BUDGET}
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": native,
-        "generationConfig": {"maxOutputTokens": MAX_OUTPUT_TOKENS * 4},
+        "generationConfig": config,
     }
     if tools:
         body["tools"] = [{"functionDeclarations": [
@@ -312,9 +345,24 @@ def _gemini_append(native: list[dict], text: str, calls: list[ToolCall], raw, re
 # Anthropic (Claude)
 
 
+# Claude: las familias nuevas (4.6 en adelante, 5.x, Fable, Mythos) razonan de forma adaptativa y se regulan con
+# `effort`; las anteriores con razonamiento (3.7, 4, 4.5) piden un presupuesto fijo (`budget_tokens`).
+_CLAUDE_ADAPTIVE = re.compile(
+    r"claude-(fable|mythos)|claude-(opus|sonnet|haiku)-5|claude-opus-4-[678]|claude-sonnet-4-6"
+)
+_CLAUDE_BUDGET = re.compile(r"claude-(opus|sonnet|haiku)-4|claude-3-7")
+
+
 def _anthropic_request(api_key: str, model: str, system: str, native: list[dict], tools: list[ToolSpec] | None,
-                       allow_tools: bool) -> tuple[str, dict, dict]:  # fmt: skip
-    body = {"model": model, "max_tokens": MAX_OUTPUT_TOKENS, "system": system, "messages": native, "stream": True}
+                       allow_tools: bool, task: Task = "auto") -> tuple[str, dict, dict]:  # fmt: skip
+    body: dict = {"model": model, "max_tokens": MAX_OUTPUT[task], "system": system, "messages": native,
+                  "stream": True}  # fmt: skip
+    if _CLAUDE_ADAPTIVE.search(model):
+        if task == "chat":
+            body["thinking"] = {"type": "adaptive"}
+        body["output_config"] = {"effort": "medium" if task == "chat" else "low"}
+    elif task == "chat" and _CLAUDE_BUDGET.search(model):
+        body["thinking"] = {"type": "enabled", "budget_tokens": THINKING_BUDGET}
     if tools:
         body["tools"] = [{"name": t.name, "description": t.description, "input_schema": t.parameters} for t in tools]
         body["tool_choice"] = {"type": "auto" if allow_tools else "none"}
@@ -338,6 +386,9 @@ def _anthropic_chunks(events: Iterator[dict]) -> Iterator[Chunk]:
                 }
             elif block.get("type") == "text":
                 blocks[event.get("index", 0)] = {"type": "text", "text": block.get("text") or ""}
+            elif block.get("type") in ("thinking", "redacted_thinking"):
+                # Se devuelven tal cual en la siguiente ronda (con su firma): Claude los exige junto al tool_use.
+                blocks[event.get("index", 0)] = dict(block)
         elif kind == "content_block_delta":
             delta = event.get("delta") or {}
             block = blocks.setdefault(event.get("index", 0), {"type": "text", "text": ""})
@@ -346,6 +397,10 @@ def _anthropic_chunks(events: Iterator[dict]) -> Iterator[Chunk]:
                 yield Chunk(text=delta["text"])
             elif delta.get("type") == "input_json_delta":
                 block["json"] = block.get("json", "") + (delta.get("partial_json") or "")
+            elif delta.get("type") == "thinking_delta":
+                block["thinking"] = block.get("thinking", "") + (delta.get("thinking") or "")
+            elif delta.get("type") == "signature_delta":
+                block["signature"] = block.get("signature", "") + (delta.get("signature") or "")
         elif kind == "message_start":
             input_tokens = ((event.get("message") or {}).get("usage") or {}).get("input_tokens")
         elif kind == "message_delta":
@@ -358,6 +413,8 @@ def _anthropic_chunks(events: Iterator[dict]) -> Iterator[Chunk]:
             args = _json_args(b["json"])
             raw.append({"type": "tool_use", "id": b["id"], "name": b["name"], "input": args})
             calls.append(ToolCall(b["id"], b["name"], args))
+        elif b["type"] in ("thinking", "redacted_thinking"):
+            raw.append(b)
         elif b.get("text"):
             raw.append({"type": "text", "text": b["text"]})
     yield Chunk(input_tokens=input_tokens, output_tokens=output_tokens, tool_calls=calls, raw=raw)
@@ -423,8 +480,8 @@ NUDGE = (
 
 
 def _round(client: httpx.Client, adapter: _Adapter, api_key: str, model: str, system: str, native: list[dict],
-           tools: list[ToolSpec] | None, allow_tools: bool) -> Iterator[Chunk]:  # fmt: skip
-    url, headers, body = adapter.request(api_key, model, system, native, tools, allow_tools)
+           tools: list[ToolSpec] | None, allow_tools: bool, task: Task) -> Iterator[Chunk]:  # fmt: skip
+    url, headers, body = adapter.request(api_key, model, system, native, tools, allow_tools, task)
     with client.stream("POST", url, headers=headers, json=body) as response:
         if response.status_code >= 400:
             raise _error_for(response.status_code, response.read().decode(errors="replace"), api_key)
@@ -440,6 +497,7 @@ def stream_chat(
     client: httpx.Client | None = None,
     tools: list[ToolSpec] | None = None,
     executor: Callable[[ToolCall], tuple[str, str]] | None = None,
+    task: Task = "auto",
 ) -> Iterator[Chunk]:
     """
     Pide una respuesta al proveedor y la devuelve en trozos según llega. Con `tools` y `executor`, el modelo
@@ -455,6 +513,7 @@ def stream_chat(
         client: Cliente httpx (inyectable en tests).
         tools: Herramientas que puede usar el modelo.
         executor: Ejecuta una llamada y devuelve (etiqueta para la interfaz, resultado para el modelo).
+        task: `chat` (con razonamiento y más salida) o `auto` (barato y corto).
 
     Yields:
         Trozos de texto; `Chunk(tool=…)` cada vez que se consulta una herramienta; al final, los tokens
@@ -475,7 +534,7 @@ def stream_chat(
             allow = bool(use_tools) and n < MAX_TOOL_ROUNDS
             text: list[str] = []
             last = Chunk()
-            for chunk in _round(client, adapter, api_key, model, system, native, use_tools, allow):
+            for chunk in _round(client, adapter, api_key, model, system, native, use_tools, allow, task):
                 if chunk.text:
                     text.append(chunk.text)
                     wrote = wrote or bool(chunk.text.strip())
@@ -501,7 +560,7 @@ def stream_chat(
             # Nunca dejar a la persona sin respuesta: un empujón sin herramientas.
             adapter.say(native, NUDGE)
             last = Chunk()
-            for chunk in _round(client, adapter, api_key, model, system, native, use_tools, False):
+            for chunk in _round(client, adapter, api_key, model, system, native, use_tools, False, task):
                 if chunk.text:
                     yield chunk
                 else:

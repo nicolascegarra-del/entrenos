@@ -13,7 +13,7 @@ from app.models.ai import (
     ChatMessage,
 )
 from app.models.challenge import RouteChallenge
-from app.models.coach import CoachMemory, CoachSettings, PlanProposal, WeeklyCheckin
+from app.models.coach import CoachLog, CoachMemory, CoachSettings, PlanProposal, WeeklyCheckin
 from app.models.gear import Gear
 from app.models.goal import RaceGoal
 from app.models.health import AthleteZones, DailyMetric
@@ -74,6 +74,7 @@ __all__ = [
     "ActivityReview",
     "AiReviewSettings",
     "AppleImport",
+    "CoachLog",
     "CoachMemory",
     "CoachSettings",
     "PlanProposal",

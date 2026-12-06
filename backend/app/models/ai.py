@@ -27,7 +27,9 @@ class AiProviderConfig(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="user.id", index=True, ondelete="CASCADE")
     provider: AiProvider = Field(sa_column=Column(String(16), nullable=False))
-    model: str = Field(max_length=100)
+    model: str = Field(max_length=100)  # el del chat con el entrenador
+    # Modelo para los análisis automáticos (revisión de entrenos, semanal, chequeo); nulo = el recomendado barato.
+    auto_model: str | None = Field(default=None, max_length=100)
     key_enc: str = Field(sa_column=Column(Text, nullable=False))
     key_last4: str = Field(max_length=4)  # para reconocer la clave sin mostrarla
     enabled: bool = True
@@ -46,6 +48,9 @@ class ChatConversation(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="user.id", index=True, ondelete="CASCADE")
     title: str = Field(max_length=120)
+    # Resumen de lo hablado antes de los últimos mensajes (las conversaciones largas no se cortan, se resumen).
+    summary: str | None = Field(default=None, sa_column=Column(Text))
+    summary_upto_id: int | None = None  # último mensaje incluido en el resumen
     created_at: datetime = created_at_field()
     updated_at: datetime = Field(
         default_factory=utcnow, sa_column=Column(DateTime(timezone=True), nullable=False, onupdate=utcnow)

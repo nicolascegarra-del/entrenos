@@ -17,7 +17,7 @@ from sqlmodel import Session, col, func, select
 from app.core.crypto import decrypt_secret
 from app.models import Activity, ActivityReview, AiProvider, AiProviderConfig, AiReviewSettings
 from app.services import ai_tools, coach, modules, notifications
-from app.services.llm import PROVIDERS, LLMError, stream_chat
+from app.services.llm import PROVIDERS, LLMError, model_for, stream_chat
 from app.services.plan_steps import local_day, sport_family
 
 logger = logging.getLogger(__name__)
@@ -171,6 +171,7 @@ def generate(session: Session, review_id: int) -> ActivityReview | None:
         session.commit()
         return review
     provider = AiProvider(config.provider)
+    model = model_for(provider, config.model, config.auto_model, "auto")
     question = (f"Analiza este entreno: «{activity.name or activity.sport}» del "
                 f"{local_day(activity.start_time, activity.timezone).strftime('%d/%m/%Y')}.\n\n"
                 f"DATOS:\n{facts(session, review.user_id, activity)}\n\n"
@@ -180,7 +181,7 @@ def generate(session: Session, review_id: int) -> ActivityReview | None:
     tokens_in = tokens_out = None
     try:
         for chunk in stream_chat(
-            provider, decrypt_secret(config.key_enc), config.model, REVIEW_PROMPT,
+            provider, decrypt_secret(config.key_enc), model, REVIEW_PROMPT,
             [{"role": "user", "content": question}], tools=ai_tools.READ_TOOLS,
             executor=lambda call: ai_tools.execute(session, review.user_id, call.name, call.args),
         ):  # fmt: skip
@@ -201,7 +202,7 @@ def generate(session: Session, review_id: int) -> ActivityReview | None:
     review.status = "done" if content else "error"
     review.error = "" if content else "La IA no devolvió ningún análisis."
     review.content, review.tools = content, consulted or None
-    review.provider, review.model = provider.value, config.model
+    review.provider, review.model = provider.value, model
     review.input_tokens, review.output_tokens = tokens_in, tokens_out
     review.updated_at = datetime.now(UTC)
     session.add(review)

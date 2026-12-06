@@ -67,3 +67,22 @@ class PlanProposal(SQLModel, table=True):
     status: str = Field(default="pending", max_length=16)  # pending | accepted | rejected | expired
     created_at: datetime = created_at_field()
     decided_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
+
+
+class CoachLog(SQLModel, table=True):
+    """
+    Diario del entrenador: recomendaciones, prescripciones y avisos importantes que ha dado, para hacerles
+    seguimiento y no repetirse. `outcome` se rellena solo cuando hay una sesión del plan relacionada
+    (cumplida si se hizo, ignorada si pasó el día sin hacerla).
+    """
+
+    __tablename__ = "coach_log"
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True, ondelete="CASCADE")
+    day: date
+    kind: str = Field(max_length=16)  # recomendacion | prescripcion | aviso
+    summary: str = Field(max_length=200)
+    related_session_id: int | None = Field(default=None, foreign_key="planned_session.id", ondelete="SET NULL")
+    outcome: str | None = Field(default=None, max_length=16)  # cumplida | ignorada
+    created_at: datetime = created_at_field()

@@ -48,17 +48,94 @@ function StatusBadge({ p }: { p: AiProviderRow }) {
   return <Badge variant="secondary">Activo</Badge>;
 }
 
-/** Bloque de un proveedor: clave (nunca se muestra), modelo, activar y probar. */
+interface ModelList {
+  models: string[];
+  recommended: string[];
+}
+
+/**
+ * Selector de modelo con la lista de la cuenta (si se ha cargado) o los sugeridos. `recommended` se marca;
+ * con `allowDefault`, la opción vacía significa «el recomendado».
+ */
+function ModelSelect({
+  id,
+  value,
+  onChange,
+  list,
+  suggested,
+  recommended,
+  allowDefault = false,
+  disabled,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  list: ModelList | null;
+  suggested: string[];
+  recommended: string;
+  allowDefault?: boolean;
+  disabled: boolean;
+}) {
+  const label = (m: string) => (m === recommended ? `${m} (recomendado)` : m);
+  const known = list ? [...list.recommended, ...list.models] : [];
+  const fallback = [
+    ...new Set([value, recommended, ...suggested].filter(Boolean)),
+  ];
+  return (
+    <select
+      id={id}
+      className={selectClass}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      disabled={disabled}
+    >
+      {allowDefault && (
+        <option value="">Automático: {recommended} (recomendado)</option>
+      )}
+      {list ? (
+        <>
+          {value && !known.includes(value) && (
+            <option value={value}>
+              {value} (actual · ya no aparece en tu cuenta)
+            </option>
+          )}
+          {list.recommended.length > 0 && (
+            <optgroup label="Recomendados">
+              {list.recommended.map((m) => (
+                <option key={m} value={m}>
+                  {label(m)}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          <optgroup label="Todos los de tu cuenta">
+            {list.models.map((m) => (
+              <option key={m} value={m}>
+                {label(m)}
+              </option>
+            ))}
+          </optgroup>
+        </>
+      ) : (
+        fallback.map((m) => (
+          <option key={m} value={m}>
+            {label(m)}
+          </option>
+        ))
+      )}
+    </select>
+  );
+}
+
+/** Bloque de un proveedor: clave (nunca se muestra), modelos por tarea, activar y probar. */
 function ProviderBlock({ p }: { p: AiProviderRow }) {
   const [editing, setEditing] = useState(false);
   const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState(p.model ?? p.default_model);
+  const [model, setModel] = useState(p.model ?? p.recommended_chat_model);
+  const [autoModel, setAutoModel] = useState(p.auto_model ?? "");
   const [enabled, setEnabled] = useState(p.configured ? p.enabled : true);
   const [isDefault, setIsDefault] = useState(p.is_default);
-  const [list, setList] = useState<{
-    models: string[];
-    recommended: string[];
-  } | null>(null);
+  const [list, setList] = useState<ModelList | null>(null);
   const save = useSaveAiProvider(p.provider);
   const remove = useDeleteAiProvider(p.provider);
   const test = useTestAiProvider(p.provider);
@@ -77,15 +154,13 @@ function ProviderBlock({ p }: { p: AiProviderRow }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing]);
 
-  const known = list ? [...list.recommended, ...list.models] : [];
-  const fallback = [...new Set([model, ...p.suggested_models])];
-
   const onSave = (e: React.FormEvent) => {
     e.preventDefault();
     save.mutate(
       {
         api_key: apiKey.trim() || null,
         model: model.trim(),
+        auto_model: autoModel || null,
         enabled,
         is_default: isDefault,
       },
@@ -118,6 +193,8 @@ function ProviderBlock({ p }: { p: AiProviderRow }) {
         {p.configured && (
           <span className="text-xs text-muted-foreground tabular-nums">
             clave ••••{p.key_last4} · {p.model}
+            {" · análisis: "}
+            {p.auto_model ?? p.recommended_auto_model}
           </span>
         )}
         <Button
@@ -163,47 +240,17 @@ function ProviderBlock({ p }: { p: AiProviderRow }) {
             </a>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor={`modelo-${p.provider}`}>Modelo</Label>
+            <Label htmlFor={`modelo-${p.provider}`}>Modelo para el chat</Label>
             <div className="flex gap-2">
-              <select
+              <ModelSelect
                 id={`modelo-${p.provider}`}
-                className={selectClass}
                 value={model}
-                onChange={(e) => setModel(e.target.value)}
+                onChange={setModel}
+                list={list}
+                suggested={p.suggested_models}
+                recommended={p.recommended_chat_model}
                 disabled={loadModels.isPending}
-              >
-                {list ? (
-                  <>
-                    {!known.includes(model) && (
-                      <option value={model}>
-                        {model} (actual · ya no aparece en tu cuenta)
-                      </option>
-                    )}
-                    {list.recommended.length > 0 && (
-                      <optgroup label="Recomendados">
-                        {list.recommended.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    <optgroup label="Todos los de tu cuenta">
-                      {list.models.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </>
-                ) : (
-                  fallback.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))
-                )}
-              </select>
+              />
               <Button
                 type="button"
                 variant="outline"
@@ -229,7 +276,27 @@ function ProviderBlock({ p }: { p: AiProviderRow }) {
                   ? "Lista de tu cuenta. Al guardar se comprueba que el modelo responde."
                   : p.configured
                     ? "Pulsa ⟳ para ver los modelos de tu cuenta."
-                    : "Pega la clave y pulsa ⟳ para ver los modelos de tu cuenta."}
+                    : "Pega la clave y pulsa ⟳ para ver los modelos de tu cuenta."}{" "}
+              El entrenador usa un modelo potente que razona antes de responder.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`modelo-auto-${p.provider}`}>
+              Modelo para los análisis automáticos
+            </Label>
+            <ModelSelect
+              id={`modelo-auto-${p.provider}`}
+              value={autoModel}
+              onChange={setAutoModel}
+              list={list}
+              suggested={p.suggested_models}
+              recommended={p.recommended_auto_model}
+              allowDefault
+              disabled={loadModels.isPending}
+            />
+            <p className="text-xs text-muted-foreground">
+              Análisis de cada entreno y revisión semanal. Uno barato basta y
+              gasta menos saldo de tu clave.
             </p>
           </div>
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">

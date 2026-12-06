@@ -679,8 +679,14 @@ export interface AiProviderRow {
   privacy: string;
   default_model: string;
   suggested_models: string[];
+  /** Recomendados por tarea: potente para el chat, barato para los análisis automáticos. */
+  recommended_chat_model: string;
+  recommended_auto_model: string;
   configured: boolean;
+  /** Modelo del chat con el entrenador. */
   model: string | null;
+  /** Modelo de los análisis automáticos; null = el recomendado. */
+  auto_model: string | null;
   key_last4: string | null;
   enabled: boolean;
   is_default: boolean;
@@ -697,6 +703,8 @@ export interface AiProviderInput {
   /** Vacía o null = conservar la clave guardada. */
   api_key: string | null;
   model: string;
+  /** null = el recomendado para los análisis automáticos. */
+  auto_model: string | null;
   enabled: boolean;
   is_default: boolean;
 }

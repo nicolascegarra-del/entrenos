@@ -490,6 +490,9 @@ def after_import(session: Session, user_id: int) -> None:
         match_new(session, user_id, datetime.now(UTC) - timedelta(minutes=15))
     except Exception:  # noqa: BLE001 - los tramos son secundarios
         session.rollback()
+    from app.services.coach_briefing import invalidate
+
+    invalidate(user_id)  # el diagnóstico del entrenador se recalcula con lo nuevo
     try:
         evaluate(session, user_id)  # después de los tramos: también cuenta sus logros
     except Exception:  # noqa: BLE001

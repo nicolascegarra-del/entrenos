@@ -273,6 +273,12 @@ def decide(session: Session, user_id: int, proposal_id: int, accept: bool) -> Pl
     session.add(row)
     session.commit()
     if accept:
+        from app.services import coach_log
+
+        # El diario guarda lo aceptado para seguir si se cumple (se deduce de la sesión del plan).
+        coach_log.add(session, user_id, "prescripcion", f"{describe(row, planned)}. {row.reason}",
+                      row.planned_session_id)  # fmt: skip
+    if accept:
         from app.api.workouts import queue_send
 
         queue_send(session, user_id)  # si envía solo al reloj, se actualiza allí

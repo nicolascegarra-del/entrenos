@@ -361,7 +361,7 @@ def test_api_chat_con_herramientas(client, user, session, monkeypatch):
     session.commit()
     seen = {}
 
-    def fake(provider, api_key, model, system, messages, client=None, tools=None, executor=None):
+    def fake(provider, api_key, model, system, messages, client=None, tools=None, executor=None, task="auto"):
         seen["system"], seen["tools"] = system, [t.name for t in tools]
         label, result = executor(ToolCall("t1", "detalle_actividad", {"id": a.id}))
         seen["result"] = json.loads(result)
