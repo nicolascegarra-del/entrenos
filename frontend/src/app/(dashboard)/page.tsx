@@ -21,6 +21,7 @@ import { OuraTodayCard } from "@/components/health/oura-today-card";
 import { InfoTerm } from "@/components/glossary/info-term";
 import { PageHeader } from "@/components/layout/page-header";
 import { ScoreBadge } from "@/components/plan/status-badge";
+import { AliasInviteCard } from "@/components/social/alias-invite-card";
 import { SocialTodayCards } from "@/components/social/social-today";
 import { INSIGHT_STATUS } from "@/components/progress/insight";
 import { EmptyState, ErrorState } from "@/components/states";
@@ -343,6 +344,7 @@ export default function HoyPage() {
         <PageHeader title="Hoy" hideTitleOnMobile />
         <TourInvite />
         <SetupCard hasActivities={false} />
+        <AliasInviteCard />
         <EmptyState icon={Footprints} title="Empieza conectando tu reloj">
           <p className="max-w-sm text-sm text-muted-foreground">
             Sincroniza tus actividades desde{" "}
@@ -384,6 +386,7 @@ export default function HoyPage() {
       {ia && <LatestReviewLine />}
       {ia && <CoachNudges />}
       <SetupCard hasActivities={data.recent.length > 0} />
+      <AliasInviteCard />
 
       <div className="space-y-2" data-tour="week-kpis">
         <h2 className="font-heading text-lg font-semibold">Esta semana</h2>

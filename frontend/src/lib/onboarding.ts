@@ -4,6 +4,7 @@ export const ONBOARDING_STEPS = [
   { key: "reloj", label: "Tu reloj" },
   { key: "perfil", label: "Perfil" },
   { key: "ia", label: "Asistente IA" },
+  { key: "amigos", label: "Amigos" },
   { key: "listo", label: "Listo" },
 ] as const;
 

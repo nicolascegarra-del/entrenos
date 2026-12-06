@@ -39,8 +39,19 @@ const NEVER = [
   "Los análisis del entrenador IA",
 ];
 
-/** Alta en la parte social: nombre visible, @ y qué se comparte (y qué nunca). */
-export function SocialSetup() {
+/**
+ * Formulario del alta social: nombre visible, @ y qué se comparte (y qué nunca).
+ * Se usa en Amigos, en el aviso de Hoy y en la bienvenida.
+ * @param onDone - Se llama al guardar bien (p. ej. para cerrar el diálogo).
+ * @param submitLabel - Texto del botón de guardar.
+ */
+export function SocialSetupForm({
+  onDone,
+  submitLabel = "Empezar",
+}: {
+  onDone?: () => void;
+  submitLabel?: string;
+}) {
   const save = useSaveSocialProfile();
   const [name, setName] = useState("");
   const [handle, setHandle] = useState("");
@@ -70,8 +81,10 @@ export function SocialSetup() {
         share_history: shareHistory,
       },
       {
-        onSuccess: () =>
-          toast.success("¡Listo! Ya puedes buscar a tus amigos."),
+        onSuccess: () => {
+          toast.success("¡Listo! Ya puedes buscar a tus amigos.");
+          onDone?.();
+        },
         onError: (err) => {
           if (err instanceof ApiError && err.code === "HANDLE_TAKEN")
             setServerError("Ese @ ya lo usa otra persona: prueba con otro.");
@@ -87,6 +100,164 @@ export function SocialSetup() {
   const handleMsg = serverError ?? (submitted || handleTouched ? hError : null);
 
   return (
+    <form className="space-y-5" onSubmit={submit} noValidate>
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="social-name">Nombre visible</Label>
+          <Input
+            id="social-name"
+            value={name}
+            maxLength={60}
+            autoComplete="nickname"
+            className="h-11 md:h-9"
+            aria-invalid={submitted && !!nameError}
+            aria-describedby="social-name-help"
+            onChange={(e) => setName(e.target.value)}
+          />
+          <p
+            id="social-name-help"
+            className={
+              submitted && nameError
+                ? "text-xs text-destructive"
+                : "text-xs text-muted-foreground"
+            }
+          >
+            {submitted && nameError
+              ? nameError
+              : "Lo verán tus amigos. Nunca se muestra tu email."}
+          </p>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="social-handle">Tu @</Label>
+          <div className="flex items-center rounded-md border border-input focus-within:ring-[3px] focus-within:ring-ring/50">
+            <span className="pl-3 text-muted-foreground" aria-hidden>
+              @
+            </span>
+            <Input
+              id="social-handle"
+              value={effectiveHandle}
+              maxLength={HANDLE_MAX}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              className="h-11 border-0 pl-1 shadow-none focus-visible:ring-0 md:h-9"
+              aria-invalid={!!handleMsg}
+              aria-describedby="social-handle-help"
+              onChange={(e) => {
+                setHandleTouched(true);
+                setServerError(null);
+                setHandle(normalizeHandle(e.target.value));
+              }}
+            />
+          </div>
+          <p
+            id="social-handle-help"
+            className={
+              handleMsg
+                ? "text-xs text-destructive"
+                : "text-xs text-muted-foreground"
+            }
+            role={handleMsg ? "alert" : undefined}
+          >
+            {handleMsg ??
+              "Para que te encuentren. Letras minúsculas, números, «_» y «.» (3–30)."}
+          </p>
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-lg bg-muted/60 p-3">
+          <p className="mb-2 text-sm font-semibold">Qué se comparte</p>
+          <ul className="space-y-1.5 text-sm">
+            {SHARED.map((t) => (
+              <li key={t} className="flex gap-2">
+                <Check
+                  className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                  aria-hidden
+                />
+                {t}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="rounded-lg bg-muted/60 p-3">
+          <p className="mb-2 text-sm font-semibold">Qué nunca se comparte</p>
+          <ul className="space-y-1.5 text-sm">
+            {NEVER.map((t) => (
+              <li key={t} className="flex gap-2">
+                <X
+                  className="mt-0.5 size-4 shrink-0 text-destructive"
+                  aria-hidden
+                />
+                {t}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <VisibilityChoice value={visibility} onChange={setVisibility} />
+      <p className="text-xs text-muted-foreground">
+        Cada actividad puede ser «Solo yo», y todo se puede cambiar después en
+        Amigos → Personas o en Ajustes → Privacidad social.
+      </p>
+
+      <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+        <div>
+          <p id="share-history-label" className="text-sm font-medium">
+            Compartir también mi historial
+          </p>
+          <p id="share-history-help" className="text-xs text-muted-foreground">
+            Si lo dejas apagado, solo verán las actividades que hagas a partir
+            de hoy.
+          </p>
+        </div>
+        <Switch
+          id="share-history"
+          checked={shareHistory}
+          onChange={setShareHistory}
+          labelledBy="share-history-label"
+          describedBy="share-history-help"
+        />
+      </div>
+
+      <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+        <div>
+          <p id="segments-public-label" className="text-sm font-medium">
+            Aparecer en clasificaciones de tramos
+          </p>
+          <p
+            id="segments-public-help"
+            className="text-xs text-muted-foreground"
+          >
+            Tu mejor tiempo en cada tramo cuenta en la clasificación de todo
+            KTrain. Quien no te sigue solo ve un alias, el tiempo y el mes;
+            nunca tu nombre, tu FC ni tu recorrido.
+          </p>
+        </div>
+        <Switch
+          id="segments-public"
+          checked={segmentsPublic}
+          onChange={setSegmentsPublic}
+          labelledBy="segments-public-label"
+          describedBy="segments-public-help"
+        />
+      </div>
+
+      <Button
+        type="submit"
+        className="min-h-11 w-full sm:w-auto"
+        disabled={save.isPending}
+      >
+        {save.isPending && <Loader2 className="animate-spin" aria-hidden />}
+        {submitLabel}
+      </Button>
+    </form>
+  );
+}
+
+/** Alta en la parte social (pantalla de Amigos para quien aún no tiene @). */
+export function SocialSetup() {
+  return (
     <Card className="mx-auto max-w-2xl shadow-sm">
       <CardHeader>
         <div className="mb-2 flex size-12 items-center justify-center rounded-lg bg-klyp-pale text-klyp-accent dark:bg-muted">
@@ -101,163 +272,7 @@ export function SocialSetup() {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="space-y-5" onSubmit={submit} noValidate>
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="social-name">Nombre visible</Label>
-              <Input
-                id="social-name"
-                value={name}
-                maxLength={60}
-                autoComplete="nickname"
-                className="h-11 md:h-9"
-                aria-invalid={submitted && !!nameError}
-                aria-describedby="social-name-help"
-                onChange={(e) => setName(e.target.value)}
-              />
-              <p
-                id="social-name-help"
-                className={
-                  submitted && nameError
-                    ? "text-xs text-destructive"
-                    : "text-xs text-muted-foreground"
-                }
-              >
-                {submitted && nameError
-                  ? nameError
-                  : "Lo verán tus amigos. Nunca se muestra tu email."}
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="social-handle">Tu @</Label>
-              <div className="flex items-center rounded-md border border-input focus-within:ring-[3px] focus-within:ring-ring/50">
-                <span className="pl-3 text-muted-foreground" aria-hidden>
-                  @
-                </span>
-                <Input
-                  id="social-handle"
-                  value={effectiveHandle}
-                  maxLength={HANDLE_MAX}
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  className="h-11 border-0 pl-1 shadow-none focus-visible:ring-0 md:h-9"
-                  aria-invalid={!!handleMsg}
-                  aria-describedby="social-handle-help"
-                  onChange={(e) => {
-                    setHandleTouched(true);
-                    setServerError(null);
-                    setHandle(normalizeHandle(e.target.value));
-                  }}
-                />
-              </div>
-              <p
-                id="social-handle-help"
-                className={
-                  handleMsg
-                    ? "text-xs text-destructive"
-                    : "text-xs text-muted-foreground"
-                }
-                role={handleMsg ? "alert" : undefined}
-              >
-                {handleMsg ??
-                  "Para que te encuentren. Letras minúsculas, números, «_» y «.» (3–30)."}
-              </p>
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-lg bg-muted/60 p-3">
-              <p className="mb-2 text-sm font-semibold">Qué se comparte</p>
-              <ul className="space-y-1.5 text-sm">
-                {SHARED.map((t) => (
-                  <li key={t} className="flex gap-2">
-                    <Check
-                      className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-                      aria-hidden
-                    />
-                    {t}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div className="rounded-lg bg-muted/60 p-3">
-              <p className="mb-2 text-sm font-semibold">
-                Qué nunca se comparte
-              </p>
-              <ul className="space-y-1.5 text-sm">
-                {NEVER.map((t) => (
-                  <li key={t} className="flex gap-2">
-                    <X
-                      className="mt-0.5 size-4 shrink-0 text-destructive"
-                      aria-hidden
-                    />
-                    {t}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-          <VisibilityChoice value={visibility} onChange={setVisibility} />
-          <p className="text-xs text-muted-foreground">
-            Cada actividad puede ser «Solo yo», y todo se puede cambiar después
-            en Amigos → Personas o en Ajustes → Privacidad social.
-          </p>
-
-          <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
-            <div>
-              <p id="share-history-label" className="text-sm font-medium">
-                Compartir también mi historial
-              </p>
-              <p
-                id="share-history-help"
-                className="text-xs text-muted-foreground"
-              >
-                Si lo dejas apagado, solo verán las actividades que hagas a
-                partir de hoy.
-              </p>
-            </div>
-            <Switch
-              id="share-history"
-              checked={shareHistory}
-              onChange={setShareHistory}
-              labelledBy="share-history-label"
-              describedBy="share-history-help"
-            />
-          </div>
-
-          <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
-            <div>
-              <p id="segments-public-label" className="text-sm font-medium">
-                Aparecer en clasificaciones de tramos
-              </p>
-              <p
-                id="segments-public-help"
-                className="text-xs text-muted-foreground"
-              >
-                Tu mejor tiempo en cada tramo cuenta en la clasificación de todo
-                KTrain. Quien no te sigue solo ve un alias, el tiempo y el mes;
-                nunca tu nombre, tu FC ni tu recorrido.
-              </p>
-            </div>
-            <Switch
-              id="segments-public"
-              checked={segmentsPublic}
-              onChange={setSegmentsPublic}
-              labelledBy="segments-public-label"
-              describedBy="segments-public-help"
-            />
-          </div>
-
-          <Button
-            type="submit"
-            className="min-h-11 w-full sm:w-auto"
-            disabled={save.isPending}
-          >
-            {save.isPending && <Loader2 className="animate-spin" aria-hidden />}
-            Empezar
-          </Button>
-        </form>
+        <SocialSetupForm />
       </CardContent>
     </Card>
   );

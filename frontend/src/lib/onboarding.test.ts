@@ -8,6 +8,8 @@ describe("stepIndex", () => {
     expect(ONBOARDING_STEPS[stepIndex("listo")].label).toBe("Listo");
     expect(stepIndex("reloj")).toBe(1);
     expect(stepIndex("garmin")).toBe(1); // enlaces de antes de elegir marca
+    // Crear el @ va justo antes del resumen final.
+    expect(stepIndex("amigos")).toBe(ONBOARDING_STEPS.length - 2);
   });
 
   it("sin parámetro o con uno desconocido empieza por la bienvenida", () => {
