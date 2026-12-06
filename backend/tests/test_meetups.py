@@ -75,7 +75,10 @@ def test_crear_cuando_fecha_pasada_entonces_400(session, client, gente):
 
 
 def test_apuntarse_cuando_plazas_llenas_entonces_409_y_asistentes_sin_nombre_si_no_los_sigo(
-    session, client, gente, pushes  # noqa: F811
+    session,
+    client,
+    gente,
+    pushes,  # noqa: F811
 ):
     org, ana, luis, _ = gente
     m = quedada(client, org, capacity=2)

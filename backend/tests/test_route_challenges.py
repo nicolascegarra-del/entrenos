@@ -39,7 +39,10 @@ def reto_desde_actividad(client, yo, ana, session, days: int = 7) -> dict:
 
 
 def test_crear_desde_actividad_cuando_amigos_entonces_tiempo_a_batir_sin_extremos_y_aviso(
-    session, client, pareja, pushes  # noqa: F811
+    session,
+    client,
+    pareja,
+    pushes,  # noqa: F811
 ):
     yo, ana = pareja
     ch = reto_desde_actividad(client, yo, ana, session)
@@ -95,7 +98,10 @@ def test_estados_cuando_acciones_de_quien_no_toca_entonces_409(session, client, 
 
 
 def test_resolver_cuando_la_retada_bate_el_tiempo_entonces_gana_al_momento_y_hay_fantasma(
-    session, client, pareja, pushes  # noqa: F811
+    session,
+    client,
+    pareja,
+    pushes,  # noqa: F811
 ):
     yo, ana = pareja
     ch = reto_desde_actividad(client, yo, ana, session)
