@@ -17,6 +17,7 @@ from app.models.coach import CoachMemory, CoachSettings, PlanProposal, WeeklyChe
 from app.models.gear import Gear
 from app.models.goal import RaceGoal
 from app.models.health import AthleteZones, DailyMetric
+from app.models.meetup import GroupChallenge, GroupChallengeMember, Meetup, MeetupAttendee
 from app.models.metric import MetricDefinition, MetricScope
 from app.models.notification import NotificationLog, NotificationPrefs, PushSubscription
 from app.models.oura import (
@@ -49,6 +50,10 @@ from app.models.user import AccountTier, User, UserStatus
 
 __all__ = [
     "RouteChallenge",
+    "GroupChallenge",
+    "GroupChallengeMember",
+    "Meetup",
+    "MeetupAttendee",
     "Segment",
     "SegmentEffort",
     "SegmentReport",

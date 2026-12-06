@@ -38,6 +38,15 @@ function SegmentRow({ s }: { s: SegmentItem }) {
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5 font-medium">
             <span className="truncate">{s.name}</span>
+            {s.legend_me && (
+              <span
+                role="img"
+                aria-label="Eres la leyenda local"
+                title="Leyenda local: nadie ha pasado más que tú en 90 días"
+              >
+                👑
+              </span>
+            )}
             {s.starred && (
               <Star
                 className="size-3.5 shrink-0 fill-amber-400 text-amber-400"

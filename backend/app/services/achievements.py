@@ -10,6 +10,7 @@ Rachas, logros y retos del mes.
 `evaluate` se llama tras cada sincronización; la primera vez guarda el historial sin avisar.
 """
 
+import logging
 import math
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -23,6 +24,8 @@ from app.services.es_format import num
 from app.services.metric_catalog import CATALOG as METRICS
 from app.services.plan_steps import local_day, sport_family
 from app.services.sync_schedule import get_user_settings
+
+logger = logging.getLogger(__name__)
 
 MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
           "noviembre", "diciembre"]  # fmt: skip
@@ -259,7 +262,15 @@ def evaluate(session: Session, user_id: int, today: date | None = None, notify: 
     old_cutoff = today - timedelta(days=NOTIFY_RECENT_DAYS)
     first_time = not existing and any(_day(a) < old_cutoff for a in activities)
     target = get_user_settings(session, user_id).weekly_goal_sessions
-    new = [Achievement(user_id=user_id, **c) for c in candidates(activities, target, today) if c["key"] not in existing]
+    found = candidates(activities, target, today)
+    try:
+        from app.services.segment_week import achievement_candidates
+
+        found += achievement_candidates(session, user_id)
+    except Exception:  # noqa: BLE001 - los tramos no deben impedir el resto de logros
+        session.rollback()
+        logger.warning("No se pudieron calcular los logros de tramos")
+    new = [Achievement(user_id=user_id, **c) for c in found if c["key"] not in existing]
     for a in new:
         session.add(a)
     session.commit()

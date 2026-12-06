@@ -1,5 +1,6 @@
 import {
   CalendarCheck,
+  Flag,
   Flame,
   Footprints,
   Medal,
@@ -21,6 +22,7 @@ export function achievementIcon(
   if (kind === "record") return Timer;
   if (kind === "streak") return Flame;
   if (kind === "challenge") return CalendarCheck;
+  if (kind === "segment") return Flag;
   if (key.startsWith("elev_")) return Mountain;
   if (key.startsWith("count_")) return Medal;
   if (key.startsWith("first_")) return Footprints;

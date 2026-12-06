@@ -71,7 +71,9 @@ AUTO_TRIM_M = 300
 AUTO_DAYS = 90
 BBOX_MARGIN_DEG = 0.01  # ~1 km: la huella de 64 puntos puede saltarse un tramo corto
 ROUTE_MODES = {"asfalto": "running", "trail": "running", "bici": "cycling", "mtb": "cycling"}
-PERIODS = ("all", "year", "month")
+PERIODS = ("all", "year", "month", "week")
+LEGEND_DAYS = 90
+LEGEND_MIN = 3  # pasadas mínimas en 90 días para ser leyenda local
 SCOPES = ("all", "friends")
 
 
@@ -328,6 +330,7 @@ def match_activity(session: Session, activity: Activity, segments: list[Segment]
             continue
         found = find_efforts(tr, seg)
         prev = _public_leader(session, seg.id) if notify and found else None
+        prev_legend = _public_legend(session, seg.id) if notify and found else None
         session.exec(delete(SegmentEffort).where(
             SegmentEffort.activity_id == activity.id, SegmentEffort.segment_id == seg.id
         ))  # fmt: skip
@@ -344,6 +347,7 @@ def match_activity(session: Session, activity: Activity, segments: list[Segment]
         created.extend(new)
         if notify and new:
             _notify_lost_lead(session, seg, prev, activity.user_id)
+            _notify_legend(session, seg, prev_legend)
     return created
 
 
@@ -363,17 +367,24 @@ def _notify_lost_lead(session: Session, seg: Segment, prev: tuple[int, float] | 
 
 def match_new(session: Session, user_id: int, since: datetime) -> int:
     """Tras sincronizar: pasadas de las actividades nuevas de la persona (desde `since`)."""
-    from app.services import route_challenges
+    from app.services import group_challenges, meetups, route_challenges
 
     acts = session.exec(select(Activity).where(Activity.user_id == user_id, Activity.created_at >= since)).all()
     total = 0
     for a in acts:
         total += len(match_activity(session, a))
+        for hook in (route_challenges.match_activity, meetups.link_activity):  # retos con recorrido y quedadas
+            try:
+                hook(session, a)
+            except Exception:  # noqa: BLE001 - un reto o una quedada no deben romper los tramos
+                session.rollback()
+                logger.warning("No se pudo enlazar una actividad", extra={"hook": hook.__module__})
+    if acts:
         try:
-            route_challenges.match_activity(session, a)  # retos con recorrido de esa persona
-        except Exception:  # noqa: BLE001 - un reto no debe romper los tramos
+            group_challenges.check_user(session, user_id)  # progreso de sus retos de grupo
+        except Exception:  # noqa: BLE001
             session.rollback()
-            logger.warning("No se pudo comprobar los retos de una actividad")
+            logger.warning("No se pudo actualizar los retos de grupo")
     return total
 
 
@@ -447,12 +458,17 @@ def _since(period: str, now: datetime | None = None) -> datetime | None:
         return now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
     if period == "month":
         return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    if period == "week":
+        monday = now - timedelta(days=now.weekday())
+        return monday.replace(hour=0, minute=0, second=0, microsecond=0)
     return None
 
 
-def board(session: Session, segment_id: int, viewer_id: int, scope: str = "all", period: str = "all",
-          now: datetime | None = None) -> list[tuple[int, float, datetime]]:  # fmt: skip
-    """Mejor pasada de cada persona visible para `viewer_id`, de la más rápida a la más lenta."""
+def _visibility(viewer_id: int, scope: str = "all") -> Any:
+    """
+    Pasadas que `viewer_id` puede ver (con `Activity` y `SocialProfile` unidas): las suyas, las de quien
+    sigue y, en «all», las de quien participa en la clasificación abierta. Nunca «Solo yo» ni bloqueos.
+    """
     friends = social._followees(viewer_id)
     mine, theirs = social._blocked_with(viewer_id)
     who = [col(SegmentEffort.user_id).in_(friends)]
@@ -463,11 +479,17 @@ def board(session: Session, segment_id: int, viewer_id: int, scope: str = "all",
         col(SegmentEffort.user_id).not_in(mine), col(SegmentEffort.user_id).not_in(theirs),
         or_(*who),
     )  # fmt: skip
+    return or_(SegmentEffort.user_id == viewer_id, visible_others)
+
+
+def board(session: Session, segment_id: int, viewer_id: int, scope: str = "all", period: str = "all",
+          now: datetime | None = None) -> list[tuple[int, float, datetime]]:  # fmt: skip
+    """Mejor pasada de cada persona visible para `viewer_id`, de la más rápida a la más lenta."""
     q = (
         select(SegmentEffort.user_id, SegmentEffort.elapsed_s, SegmentEffort.start_time)
         .join(Activity, Activity.id == SegmentEffort.activity_id)
         .outerjoin(SocialProfile, SocialProfile.user_id == SegmentEffort.user_id)
-        .where(SegmentEffort.segment_id == segment_id, or_(SegmentEffort.user_id == viewer_id, visible_others))
+        .where(SegmentEffort.segment_id == segment_id, _visibility(viewer_id, scope))
         .order_by(SegmentEffort.elapsed_s, SegmentEffort.id)
     )
     since = _since(period, now)
@@ -510,6 +532,63 @@ def _active_segment(session: Session, segment_id: int) -> Segment:
     return seg
 
 
+# ─── Leyenda local ───────────────────────────────────────────────────────────
+
+
+def _legend_pick(rows: list[tuple[int, int, datetime]]) -> tuple[int, int] | None:
+    """Quien más pasadas tiene (desempate: quien llegó antes a su última pasada), con el mínimo exigido."""
+    if not rows:
+        return None
+    uid, count, _ = min(rows, key=lambda r: (-r[1], r[2]))
+    return (uid, count) if count >= LEGEND_MIN else None
+
+
+def legend_counts(session: Session, segment_ids: list[int], viewer_id: int,
+                  now: datetime | None = None) -> dict[int, list[tuple[int, int, datetime]]]:  # fmt: skip
+    """Pasadas de los últimos 90 días por tramo y persona, solo de quien `viewer_id` puede ver."""
+    if not segment_ids:
+        return {}
+    since = (now or datetime.now(UTC)) - timedelta(days=LEGEND_DAYS)
+    rows = session.exec(
+        select(SegmentEffort.segment_id, SegmentEffort.user_id, func.count(), func.max(SegmentEffort.start_time))
+        .join(Activity, Activity.id == SegmentEffort.activity_id)
+        .outerjoin(SocialProfile, SocialProfile.user_id == SegmentEffort.user_id)
+        .where(col(SegmentEffort.segment_id).in_(segment_ids), SegmentEffort.start_time >= since,
+               _visibility(viewer_id, "all"))
+        .group_by(SegmentEffort.segment_id, SegmentEffort.user_id)
+    ).all()  # fmt: skip
+    out: dict[int, list[tuple[int, int, datetime]]] = {}
+    for sid, uid, count, last in rows:
+        out.setdefault(sid, []).append((uid, count, last))
+    return out
+
+
+def _public_legend(session: Session, segment_id: int, now: datetime | None = None) -> tuple[int, int] | None:
+    """Leyenda de la clasificación abierta (solo con consentimiento): para los avisos de corona."""
+    since = (now or datetime.now(UTC)) - timedelta(days=LEGEND_DAYS)
+    rows = session.exec(
+        select(SegmentEffort.user_id, func.count(), func.max(SegmentEffort.start_time))
+        .join(Activity, Activity.id == SegmentEffort.activity_id)
+        .join(SocialProfile, SocialProfile.user_id == SegmentEffort.user_id)
+        .where(SegmentEffort.segment_id == segment_id, SegmentEffort.start_time >= since, _public_effort_clause())
+        .group_by(SegmentEffort.user_id)
+    ).all()
+    return _legend_pick([(u, c, t) for u, c, t in rows])
+
+
+def _notify_legend(session: Session, seg: Segment, prev: tuple[int, int] | None) -> None:
+    now = _public_legend(session, seg.id)
+    if now is None or (prev is not None and prev[0] == now[0]):
+        return
+    social._notify(session, now[0], f"seg:{seg.id}:legend:{now[0]}:{now[1]}", "👑 Eres la leyenda local",
+                   f"Nadie ha pasado más que tú por «{seg.name}»: {now[1]} veces en 90 días.",
+                   f"/social/tramos/{seg.id}")  # fmt: skip
+    if prev is not None:
+        social._notify(session, prev[0], f"seg:{seg.id}:legend-lost:{prev[0]}:{now[1]}", "Te han quitado la corona",
+                       f"Alguien ha pasado más veces que tú por «{seg.name}» ({now[1]} en 90 días).",
+                       f"/social/tramos/{seg.id}")  # fmt: skip
+
+
 def leaderboard(session: Session, viewer_id: int, segment_id: int, scope: str = "all", period: str = "all",
                 now: datetime | None = None) -> dict:  # fmt: skip
     """Clasificación del tramo tal como la ve `viewer_id` (ver el docstring del módulo)."""
@@ -533,6 +612,19 @@ def leaderboard(session: Session, viewer_id: int, segment_id: int, scope: str = 
 
     ranked = _ranked(rows)
     entries = [entry(r, row) for r, row in ranked]
+    counts = legend_counts(session, [seg.id], viewer_id, now).get(seg.id, [])
+    pick = _legend_pick(counts)
+    legend = None
+    if pick is not None:
+        uid, count = pick
+        friend = friends.get(uid)
+        legend = {
+            "count": count,
+            "is_me": uid == viewer_id,
+            "person": {"user_id": uid, "display_name": friend.display_name, "handle": friend.handle}
+            if friend and uid != viewer_id else None,
+            "alias": None if uid == viewer_id or friend else _alias(seg.id, viewer_id, uid),
+        }  # fmt: skip
     me = next((e for e in entries if e["is_me"]), None)
     total = len(entries)
     times = [row[1] for row in rows]
@@ -549,6 +641,8 @@ def leaderboard(session: Session, viewer_id: int, segment_id: int, scope: str = 
         "me": me,
         "percentile": math.ceil(me["rank"] / total * 100) if me and total else None,
         "me_public": bool(me_profile and me_profile.segments_public),
+        "legend": legend,
+        "my_legend_count": next((c for u, c, _ in counts if u == viewer_id), 0),
     }
 
 
@@ -675,6 +769,7 @@ def _starred(session: Session, me: int, ids: list[int]) -> set[int]:
 def _list_out(session: Session, me: int, segs: list[Segment]) -> list[dict]:
     ids = [s.id for s in segs]
     bests, people, stars = _my_bests(session, me, ids), _people(session, ids), _starred(session, me, ids)
+    legends = {sid: _legend_pick(rows) for sid, rows in legend_counts(session, ids, me).items()}
     out = []
     for s in segs:
         best = bests.get(s.id)
@@ -686,6 +781,7 @@ def _list_out(session: Session, me: int, segs: list[Segment]) -> list[dict]:
             "my_count": best[1] if best else 0,
             "starred": s.id in stars,
             "mine": s.creator_id == me,
+            "legend_me": (legends.get(s.id) or (None,))[0] == me,
         })  # fmt: skip
     return out
 

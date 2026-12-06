@@ -38,9 +38,12 @@ from app.models import (
     EmailVerification,
     Follow,
     Gear,
+    GroupChallengeMember,
     HealthTag,
     Kudos,
     Lap,
+    Meetup,
+    MeetupAttendee,
     NotificationPrefs,
     OuraConnection,
     PasswordReset,
@@ -299,6 +302,11 @@ def export_user_data(session: Session, user: User) -> dict:
         "segments_created": _dump(session.exec(select(Segment).where(Segment.creator_id == uid)).all()),
         "segment_efforts": _dump(session.exec(select(SegmentEffort).where(SegmentEffort.user_id == uid)).all()),
         "segment_stars": _dump(session.exec(select(SegmentStar).where(SegmentStar.user_id == uid)).all()),
+        "meetups_organized": _dump(session.exec(select(Meetup).where(Meetup.organizer_id == uid)).all()),
+        "meetup_attendance": _dump(session.exec(select(MeetupAttendee).where(MeetupAttendee.user_id == uid)).all()),
+        "group_challenges": _dump(
+            session.exec(select(GroupChallengeMember).where(GroupChallengeMember.user_id == uid)).all()
+        ),
         "route_challenges": _dump(
             session.exec(
                 select(RouteChallenge).where(

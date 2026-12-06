@@ -3,13 +3,15 @@
 import { ChevronRight, Swords, Trophy } from "lucide-react";
 import Link from "next/link";
 
+import { WeekSegmentCard } from "@/components/segments/week-segment-card";
 import { DuelScoreboard } from "@/components/social/duels";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useModuleOn, useSocialSummary } from "@/hooks/use-api";
 import { gapText, ordinal, rivalOf } from "@/lib/social";
 
 /**
- * Tarjetas de Hoy: «Tu semana entre amigos» (puesto y lo que falta para subir) y el duelo activo.
+ * Tarjetas de Hoy: «Tu semana entre amigos» (puesto y lo que falta para subir), el duelo activo
+ * y el tramo de la semana.
  * No salen si el módulo está apagado, no tienes perfil social o la API falla.
  */
 export function SocialTodayCards() {
@@ -88,6 +90,7 @@ export function SocialTodayCards() {
           </CardContent>
         </Card>
       )}
+      <WeekSegmentCard enabled={on && data.has_profile} />
     </div>
   );
 }

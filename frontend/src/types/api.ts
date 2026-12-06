@@ -954,7 +954,8 @@ export interface NotificationConfig {
 
 // ─── Rachas, logros y retos ──────────────────────────────────────────────────
 
-export type AchievementKind = "milestone" | "streak" | "record" | "challenge";
+export type AchievementKind =
+  "milestone" | "streak" | "record" | "challenge" | "segment";
 
 export interface AchievementsReport {
   streak: {
@@ -1733,6 +1734,8 @@ export interface FeedItem {
   achievements: { title: string; kind: string }[];
   /** Récords personales de tramo en esta actividad. */
   segment_prs?: number;
+  /** Quedada a la que pertenece («entrenasteis juntos»). */
+  meetup?: { id: number; title: string; people: number } | null;
   kudos_count: number;
   kudoed_by_me: boolean;
   comments_count: number;
@@ -1856,6 +1859,8 @@ export interface SegmentItem extends SegmentBrief {
   starred: boolean;
   /** Lo has creado tú. */
   mine: boolean;
+  /** Eres la leyenda local: más pasadas que nadie en 90 días. */
+  legend_me: boolean;
 }
 
 export interface SegmentDetail extends SegmentItem {
@@ -1884,7 +1889,7 @@ export interface SegmentBoardEntry {
 }
 
 export type SegmentScope = "all" | "friends";
-export type SegmentPeriod = "all" | "year" | "month";
+export type SegmentPeriod = "all" | "year" | "month" | "week";
 
 export interface SegmentLeaderboard {
   segment_id: number;
@@ -1901,6 +1906,31 @@ export interface SegmentLeaderboard {
   percentile: number | null;
   /** Si participas en la clasificación abierta (si no, «serías el…»). */
   me_public: boolean;
+  /** Leyenda local: quien más ha pasado en 90 días (mínimo 3 pasadas). */
+  legend: SegmentLegend | null;
+  /** Tus pasadas en los últimos 90 días. */
+  my_legend_count: number;
+}
+
+export interface SegmentLegend {
+  count: number;
+  is_me: boolean;
+  person: PersonRef | null;
+  alias: string | null;
+}
+
+/** Tu tramo de la semana (tarjeta de Hoy). */
+export interface WeekSegment {
+  segment: SegmentItem;
+  week_start: string;
+  week_end: string;
+  days_left: number;
+  my_best_s: number | null;
+  my_week_s: number | null;
+  week_rank: number | null;
+  week_total: number;
+  week_best_s: number | null;
+  top: SegmentBoardEntry[];
 }
 
 /** Origen de un tramo: una actividad o una ruta tuya, entre dos distancias (m). */
@@ -1997,4 +2027,104 @@ export interface ChallengeGhost {
     opponent: number | null;
     diff: number | null;
   }[];
+}
+
+// ─── Quedadas y retos de grupo ───────────────────────────────────────────────
+
+export type MeetupRsvp = "going" | "maybe" | "no";
+
+export interface Meetup {
+  id: number;
+  title: string;
+  sport: SegmentSport;
+  starts_at: string;
+  place: string;
+  distance_m: number | null;
+  pace: string;
+  capacity: number | null;
+  visibility: "followers" | "invited";
+  status: "scheduled" | "cancelled" | "past";
+  organizer: PersonRef;
+  is_organizer: boolean;
+  my_status: MeetupRsvp | "invited" | null;
+  going: number;
+  maybe: number;
+}
+
+export interface MeetupDetail extends Meetup {
+  /** Punto de encuentro, redondeado a ~100 m. */
+  meet_lat: number;
+  meet_lon: number;
+  geometry: [number, number][] | null;
+  notes: string;
+  /** Organizador, tú y a quien sigues (el resto, en `others`). */
+  attendees: (PersonRef & { status: "going" | "maybe"; trained: boolean })[];
+  others: number;
+  trained_together: number;
+  my_activity_id: number | null;
+}
+
+export interface MeetupLists {
+  upcoming: Meetup[];
+  past: Meetup[];
+}
+
+export interface MeetupInput {
+  title: string;
+  sport: SegmentSport;
+  starts_at: string;
+  meet_lat: number;
+  meet_lon: number;
+  place: string;
+  route_id?: number | null;
+  segment_id?: number | null;
+  pace: string;
+  capacity: number | null;
+  visibility: "followers" | "invited";
+  notes: string;
+  invitees: number[];
+}
+
+export type GroupMetric = "km" | "time" | "elevation" | "days";
+
+export interface GroupChallenge {
+  id: number;
+  name: string;
+  metric: GroupMetric;
+  sport: SocialSport;
+  /** En km, horas, metros o días según `metric`. */
+  target: number;
+  total: number;
+  pct: number;
+  start_date: string;
+  end_date: string;
+  days_left: number;
+  status: "active" | "achieved" | "failed" | "cancelled";
+  my_status: "invited" | "joined" | "declined" | null;
+  is_creator: boolean;
+  members: number;
+}
+
+export interface GroupChallengeDetail extends GroupChallenge {
+  contributions: (PersonRef & {
+    status: "invited" | "joined";
+    value: number;
+    is_me: boolean;
+  })[];
+}
+
+export interface GroupChallengeLists {
+  invited: GroupChallenge[];
+  active: GroupChallenge[];
+  finished: GroupChallenge[];
+}
+
+export interface GroupChallengeInput {
+  name: string;
+  metric: GroupMetric;
+  sport: SocialSport;
+  target: number;
+  start_date: string;
+  end_date: string;
+  invitees: number[];
 }

@@ -109,6 +109,12 @@ class AchievementOut(BaseModel):
     kind: str
 
 
+class FeedMeetup(BaseModel):
+    id: int
+    title: str
+    people: int = Field(description="Personas cuya actividad se enlazó a la quedada")
+
+
 class FeedItem(BaseModel):
     activity_id: int
     owner: OwnerOut
@@ -124,6 +130,7 @@ class FeedItem(BaseModel):
     track: list[tuple[float, float]] | None = Field(description="[lat, lon] con los extremos recortados")
     achievements: list[AchievementOut]
     segment_prs: int = Field(default=0, description="Récords personales de tramo en esta actividad")
+    meetup: FeedMeetup | None = Field(default=None, description="Quedada a la que pertenece («entrenasteis juntos»)")
     kudos_count: int
     kudoed_by_me: bool
     comments_count: int

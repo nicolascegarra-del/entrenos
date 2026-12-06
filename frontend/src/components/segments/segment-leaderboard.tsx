@@ -32,8 +32,9 @@ const SCOPES: { value: SegmentScope; label: string }[] = [
 ];
 const PERIODS: { value: SegmentPeriod; label: string }[] = [
   { value: "all", label: "Siempre" },
-  { value: "year", label: "Este año" },
-  { value: "month", label: "Este mes" },
+  { value: "year", label: "Año" },
+  { value: "month", label: "Mes" },
+  { value: "week", label: "Semana" },
 ];
 
 /** Reparto de tiempos (barras) con tu posición marcada. */
@@ -75,6 +76,43 @@ function Histogram({ board }: { board: Board }) {
         </span>
       </div>
     </figure>
+  );
+}
+
+/** Leyenda local: quien más veces ha pasado en 90 días (con nombre solo si la sigues). */
+function Legend({ board }: { board: Board }) {
+  const l = board.legend;
+  const mine = board.my_legend_count;
+  if (!l) {
+    if (!mine) return null;
+    return (
+      <p className="text-sm text-muted-foreground">
+        👑 Aún no hay leyenda local: hacen falta 3 pasadas en 90 días. Llevas{" "}
+        {mine}.
+      </p>
+    );
+  }
+  const who = l.is_me
+    ? "Tú"
+    : l.person
+      ? l.person.display_name
+      : (l.alias ?? "Alguien");
+  return (
+    <div className="flex items-start gap-3 rounded-lg bg-amber-500/10 p-3 text-sm">
+      <span className="text-2xl leading-none" aria-hidden>
+        👑
+      </span>
+      <p>
+        <span className="font-medium">Leyenda local: {who}</span>
+        <span className="block text-muted-foreground">
+          {l.count} pasadas en 90 días
+          {!l.is_me &&
+            (mine
+              ? ` · tú llevas ${mine}, te faltan ${l.count - mine + 1} para quitarle la corona`
+              : " · ¿le quitas la corona?")}
+        </span>
+      </p>
+    </div>
   );
 }
 
@@ -211,6 +249,8 @@ export function SegmentLeaderboard({ segmentId }: { segmentId: number }) {
                 </p>
               )}
             </div>
+
+            <Legend board={data} />
 
             <dl className="grid grid-cols-3 gap-2 text-sm">
               <div>

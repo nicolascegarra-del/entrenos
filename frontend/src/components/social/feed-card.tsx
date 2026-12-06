@@ -347,7 +347,8 @@ export function FeedCard({ item }: { item: FeedItem }) {
             </h3>
             {(item.is_race ||
               item.achievements.length > 0 ||
-              !!item.segment_prs) && (
+              !!item.segment_prs ||
+              !!item.meetup) && (
               <div className="flex flex-wrap gap-1">
                 {item.is_race && (
                   <Badge>
@@ -365,6 +366,15 @@ export function FeedCard({ item }: { item: FeedItem }) {
                     {item.segment_prs === 1
                       ? "1 tramo"
                       : `${item.segment_prs} tramos`}
+                  </Badge>
+                )}
+                {item.meetup && (
+                  <Badge variant="secondary" asChild>
+                    <Link href={`/social/quedadas/${item.meetup.id}`}>
+                      <span aria-hidden>🤝</span> {item.meetup.title}
+                      {item.meetup.people > 1 &&
+                        ` · ${item.meetup.people} juntos`}
+                    </Link>
                   </Badge>
                 )}
               </div>

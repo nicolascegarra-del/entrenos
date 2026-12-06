@@ -37,6 +37,14 @@ import type {
   Duel,
   DuelInput,
   DuelLists,
+  GroupChallengeDetail,
+  GroupChallengeInput,
+  GroupChallengeLists,
+  MeetupDetail,
+  MeetupInput,
+  MeetupLists,
+  MeetupRsvp,
+  WeekSegment,
   ChallengeGhost,
   RouteChallengeDetail,
   RouteChallengeInput,
@@ -2390,6 +2398,97 @@ export const useDuelAction = () =>
   useSocialAction(
     ({ id, action }: { id: number; action: "accept" | "decline" | "cancel" }) =>
       apiFetch<Duel>(`${SOCIAL}/duels/${id}/${action}`, { method: "POST" }),
+  );
+
+/** Tu tramo de la semana (null si no hay tramos cerca de donde entrenas). */
+export function useWeekSegment(enabled: boolean) {
+  return useQuery({
+    queryKey: ["social-week-segment"],
+    enabled,
+    staleTime: 5 * 60_000,
+    queryFn: () => apiFetch<WeekSegment | null>("/api/v1/segments/week"),
+  });
+}
+
+// ─── Quedadas y retos de grupo ───────────────────────────────────────────────
+
+export function useMeetups(enabled = true) {
+  return useQuery({
+    queryKey: ["social-meetups"],
+    enabled,
+    queryFn: () => apiFetch<MeetupLists>(`${SOCIAL}/meetups`),
+  });
+}
+
+export function useMeetup(id: number | null) {
+  return useQuery({
+    queryKey: ["social-meetup", id],
+    enabled: id != null,
+    queryFn: () => apiFetch<MeetupDetail>(`${SOCIAL}/meetups/${id}`),
+  });
+}
+
+export const useCreateMeetup = () =>
+  useSocialAction((input: MeetupInput) =>
+    apiFetch<MeetupDetail>(`${SOCIAL}/meetups`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  );
+
+export const useMeetupRsvp = () =>
+  useSocialAction(({ id, status }: { id: number; status: MeetupRsvp }) =>
+    apiFetch<MeetupDetail>(`${SOCIAL}/meetups/${id}/rsvp`, {
+      method: "POST",
+      body: JSON.stringify({ status }),
+    }),
+  );
+
+export const useCancelMeetup = () =>
+  useSocialAction((id: number) =>
+    apiFetch<MeetupDetail>(`${SOCIAL}/meetups/${id}/cancel`, {
+      method: "POST",
+    }),
+  );
+
+export function useGroupChallenges(enabled = true) {
+  return useQuery({
+    queryKey: ["social-group-challenges"],
+    enabled,
+    queryFn: () => apiFetch<GroupChallengeLists>(`${SOCIAL}/group-challenges`),
+  });
+}
+
+export function useGroupChallenge(id: number | null) {
+  return useQuery({
+    queryKey: ["social-group-challenge", id],
+    enabled: id != null,
+    queryFn: () =>
+      apiFetch<GroupChallengeDetail>(`${SOCIAL}/group-challenges/${id}`),
+  });
+}
+
+export const useCreateGroupChallenge = () =>
+  useSocialAction((input: GroupChallengeInput) =>
+    apiFetch<GroupChallengeDetail>(`${SOCIAL}/group-challenges`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  );
+
+export const useGroupChallengeAction = () =>
+  useSocialAction(
+    ({
+      id,
+      action,
+    }: {
+      id: number;
+      action: "join" | "decline" | "leave" | "cancel";
+    }) =>
+      apiFetch<GroupChallengeDetail>(
+        `${SOCIAL}/group-challenges/${id}/${action}`,
+        { method: "POST" },
+      ),
   );
 
 // ─── Retos con recorrido ─────────────────────────────────────────────────────

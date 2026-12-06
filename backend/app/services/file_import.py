@@ -479,7 +479,7 @@ def after_import(session: Session, user_id: int) -> None:
     from app.services.zones import refresh_zones
 
     # Emparejar con el plan primero: si era una sesión de test, se analiza y cuenta para las zonas.
-    for fn in (match_pending, refresh_zones, assign_default, evaluate):
+    for fn in (match_pending, refresh_zones, assign_default):
         try:
             fn(session, user_id)
         except Exception:  # noqa: BLE001
@@ -489,6 +489,10 @@ def after_import(session: Session, user_id: int) -> None:
 
         match_new(session, user_id, datetime.now(UTC) - timedelta(minutes=15))
     except Exception:  # noqa: BLE001 - los tramos son secundarios
+        session.rollback()
+    try:
+        evaluate(session, user_id)  # después de los tramos: también cuenta sus logros
+    except Exception:  # noqa: BLE001
         session.rollback()
     try:
         from app.services.activity_review import queue_reviews

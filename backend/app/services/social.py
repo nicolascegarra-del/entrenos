@@ -596,6 +596,9 @@ def feed_items(session: Session, viewer_id: int, rows: list[tuple[Activity, Soci
     from app.services.segments import pr_counts
 
     segment_prs = pr_counts(session, ids)
+    from app.services.meetups import activity_meetups
+
+    meetups = activity_meetups(session, ids)
     achievements: dict[int, list[dict]] = {}
     for aid, title, kind in session.exec(select(Achievement.activity_id, Achievement.title, Achievement.kind).where(
         col(Achievement.activity_id).in_(ids)).order_by(Achievement.id)).all():  # fmt: skip
@@ -626,6 +629,7 @@ def feed_items(session: Session, viewer_id: int, rows: list[tuple[Activity, Soci
             "track": track,
             "achievements": achievements.get(a.id, []),
             "segment_prs": segment_prs.get(a.id, 0),
+            "meetup": meetups.get(a.id),
             "kudos_count": kudos.get(a.id, 0),
             "kudoed_by_me": a.id in kudoed,
             "comments_count": comments.get(a.id, 0),

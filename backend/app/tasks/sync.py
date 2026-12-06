@@ -72,8 +72,8 @@ def sync_user(user_id: int, days: int = 7, max_new: int | None = 50) -> str:
                 assign_default_gear(session, user_id)  # carreras nuevas → zapatilla por defecto
                 if run.new_activities:
                     _safe(lambda s, u: overload(s, u, injury_report(s, u)), session, user_id)
-                    _safe(evaluate_achievements, session, user_id)  # logros nuevos (y su aviso)
-                    _safe(match_segments, session, user_id, run.started_at)  # pasadas por tramos
+                    _safe(match_segments, session, user_id, run.started_at)  # pasadas por tramos y retos
+                    _safe(evaluate_achievements, session, user_id)  # logros nuevos (también de tramos)
                     # Análisis de la IA de cada entreno nuevo (si el usuario lo tiene activado).
                     _safe(queue_reviews, session, user_id, run.started_at)
             else:

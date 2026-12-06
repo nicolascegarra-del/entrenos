@@ -4,7 +4,7 @@ from sqlmodel import Session
 
 from app.core.db import engine
 from app.models import Segment
-from app.services import route_challenges, segments
+from app.services import group_challenges, meetups, route_challenges, segment_week, segments
 from app.tasks.celery_app import celery_app
 
 
@@ -27,4 +27,14 @@ def popular_task() -> int:
 def close_challenges_task() -> int:
     """Cada hora: cierra los retos con recorrido vencidos y avisa 2 días antes del final."""
     with Session(engine) as session:
-        return route_challenges.close_expired(session)
+        closed = route_challenges.close_expired(session)
+        closed += group_challenges.close_all(session)
+        meetups.remind(session)
+        return closed
+
+
+@celery_app.task(name="segments.close_week")
+def close_week_task() -> int:
+    """Domingo por la tarde: resumen del tramo de la semana a quien lo ha recorrido."""
+    with Session(engine) as session:
+        return segment_week.close_week(session)

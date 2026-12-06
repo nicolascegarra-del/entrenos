@@ -12,6 +12,7 @@ from app.api.deps import CurrentUser, SessionDep, require_module
 from app.api.social import _E404, _E409P, _run
 from app.api.users import AdminUser
 from app.core.rate_limit import limiter
+from app.services import segment_week
 from app.services import segments as svc
 
 router = APIRouter(prefix="/segments", tags=["tramos"], dependencies=[Depends(require_module("social"))])
@@ -44,6 +45,7 @@ class SegmentItem(SegmentBrief):
     my_count: int
     starred: bool
     mine: bool = Field(description="Lo he creado yo")
+    legend_me: bool = Field(default=False, description="Soy la leyenda local (más pasadas en 90 días)")
 
 
 class MyEffort(BaseModel):
@@ -75,6 +77,13 @@ class BoardEntry(BaseModel):
     alias: str | None = Field(description="«Atleta 4821» para el resto (estable en este tramo)")
 
 
+class LegendOut(BaseModel):
+    count: int = Field(description="Pasadas en los últimos 90 días")
+    is_me: bool
+    person: PersonRef | None = Field(description="Solo si la sigues")
+    alias: str | None
+
+
 class Bin(BaseModel):
     from_s: int
     to_s: int
@@ -84,7 +93,7 @@ class Bin(BaseModel):
 class LeaderboardOut(BaseModel):
     segment_id: int
     scope: Literal["all", "friends"]
-    period: Literal["all", "year", "month"]
+    period: Literal["all", "year", "month", "week"]
     total: int
     best_s: float | None
     median_s: float | None
@@ -94,6 +103,8 @@ class LeaderboardOut(BaseModel):
     me: BoardEntry | None
     percentile: int | None = Field(description="Top X % (1 = el mejor)")
     me_public: bool = Field(description="Si participo en la clasificación abierta (si no, «serías el…»)")
+    legend: LegendOut | None = Field(description="Leyenda local: quien más ha pasado en 90 días (mín. 3)")
+    my_legend_count: int = Field(description="Mis pasadas en los últimos 90 días")
 
 
 class SourceIn(BaseModel):
@@ -188,6 +199,25 @@ def my_segments(session: SessionDep, user: CurrentUser) -> list[SegmentItem]:
     return svc.mine(session, user.id)
 
 
+class WeekSegmentOut(BaseModel):
+    segment: SegmentItem
+    week_start: str
+    week_end: str
+    days_left: int
+    my_best_s: float | None = Field(description="Mi mejor tiempo de siempre")
+    my_week_s: float | None = Field(description="Mi mejor tiempo esta semana")
+    week_rank: int | None
+    week_total: int
+    week_best_s: float | None
+    top: list[BoardEntry]
+
+
+@router.get("/week", summary="Mi tramo de la semana",
+            description="El tramo más concurrido cerca de donde entrenas; `null` si no hay ninguno cerca.")  # fmt: skip
+def week(session: SessionDep, user: CurrentUser) -> WeekSegmentOut | None:
+    return segment_week.week_card(session, user.id)
+
+
 @router.post("/preview", summary="Previsualizar un tramo (sin guardarlo)", responses={**_E404, **_E400})
 @limiter.limit("120/minute")
 def preview(request: Request, body: SourceIn, session: SessionDep, user: CurrentUser) -> PreviewOut:
@@ -228,7 +258,7 @@ def leaderboard(
     session: SessionDep,
     user: CurrentUser,
     scope: Literal["all", "friends"] = "all",
-    period: Literal["all", "year", "month"] = "all",
+    period: Literal["all", "year", "month", "week"] = "all",
 ) -> LeaderboardOut:
     return _run(svc.leaderboard, session, user.id, segment_id, scope, period)
 
